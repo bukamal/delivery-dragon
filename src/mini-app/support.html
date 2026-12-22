@@ -54,7 +54,7 @@
         if (!res.ok) throw new Error(res.status === 401 ? 'انتهت صلاحية الجلسة' : `خطأ ${res.status}`);
         const messages = await res.json();
         renderMessages(messages);
-      } catch (e) { messagesContainer.innerHTML = `<div class="empty-state">❌ ${e.message}<br><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>`; }
+      } catch (e) { messagesContainer.innerHTML = `<div class="empty-state">❌ ${window.escapeHtml(e.message)}<br><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>`; }
     }
 
     function renderMessages(messages) {

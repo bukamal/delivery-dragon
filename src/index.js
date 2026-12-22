@@ -684,7 +684,7 @@ app.post('/api/orders', async (req, res) => {
     const productsResult = await pool.query(`SELECT id, name, price FROM products WHERE id = ANY($1::int[]) AND shop_id=$2 AND is_available=true`,[productIds, shop_id]);
     const productsMap = new Map(productsResult.rows.map(p=>[p.id, p]));
     if (productsMap.size !== new Set(productIds).size) return res.status(400).json({ error: 'أحد المنتجات غير متاح' });
-    const frozenItems = items.map(item => { const p = productsMap.get(item.id); if (!p) throw new Error(`المنتج ${item.id} غير موجود`); return { id: p.id, name: p.name, price: p.price, quantity: item.quantity }; });
+    const frozenItems = items.map(item => { const p = productsMap.get(item.id); if (!p) throw new Error(`المنتج ${item.id} غير موجود`); return { id: p.id, name: p.name, price: Number(p.price), quantity: item.quantity }; });
     const subtotal = frozenItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const total = subtotal + calculatedDeliveryFee;
 

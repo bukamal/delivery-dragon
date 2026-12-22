@@ -55,16 +55,16 @@
     
     document.getElementById('profileContent').innerHTML = `
       <div class="profile-header">
-        <div class="avatar">${(user.name || 'ز')[0]}</div>
-        <div><h2>${user.name || 'زبون شاهين'}</h2><span class="badge">${user.role}</span></div>
+        <div class="avatar">${window.escapeHtml((user.name || 'ز')[0])}</div>
+        <div><h2>${window.escapeHtml(user.name || 'زبون شاهين')}</h2><span class="badge">${window.escapeHtml(user.role)}</span></div>
       </div>
       <div class="stats-grid">
         <div class="stat-card"><div class="stat-value">${totalOrders}</div><div>طلب</div></div>
         <div class="stat-card"><div class="stat-value">${totalSpent}</div><div>ل.س</div></div>
       </div>
       <div class="card" style="background:rgba(255,255,255,0.7); backdrop-filter:blur(16px); border-radius:24px; padding:22px;">
-        <div class="form-group" style="margin-bottom:18px;"><label style="display:block; margin-bottom:8px;">الاسم</label><input type="text" id="profileName" value="${user.name || ''}" style="width:100%; padding:16px; border-radius:60px; border:1px solid #ccc; background:rgba(255,255,255,0.5);"></div>
-        <div class="form-group" style="margin-bottom:18px;"><label style="display:block; margin-bottom:8px;">رقم الهاتف</label><input type="tel" id="profilePhone" value="${user.phone || ''}" style="width:100%; padding:16px; border-radius:60px; border:1px solid #ccc; background:rgba(255,255,255,0.5);"></div>
+        <div class="form-group" style="margin-bottom:18px;"><label style="display:block; margin-bottom:8px;">الاسم</label><input type="text" id="profileName" value="${window.escapeHtml(user.name || '')}" style="width:100%; padding:16px; border-radius:60px; border:1px solid #ccc; background:rgba(255,255,255,0.5);"></div>
+        <div class="form-group" style="margin-bottom:18px;"><label style="display:block; margin-bottom:8px;">رقم الهاتف</label><input type="tel" id="profilePhone" value="${window.escapeHtml(user.phone || '')}" style="width:100%; padding:16px; border-radius:60px; border:1px solid #ccc; background:rgba(255,255,255,0.5);"></div>
         <button class="btn" onclick="updateProfile()">حفظ التغييرات</button>
       </div>
     `;

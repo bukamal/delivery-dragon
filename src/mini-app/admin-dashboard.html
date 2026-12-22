@@ -496,7 +496,7 @@
           <h3 style="margin-bottom:16px;">📋 آخر طلبات بانتظار المراجعة</h3>
           ${recentOrders.length ? recentOrders.map(o => `
             <div class="flex-between" style="padding:12px 0; border-bottom:1px solid rgba(0,0,0,0.05);">
-              <span><b>#${o.id}</b> - ${o.customer_name} | ${o.shop_name}</span>
+              <span><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.customer_name)} | ${window.escapeHtml(o.shop_name)}</span>
               <span style="font-weight:700;">${o.total_price} ل.س</span>
             </div>`).join('') : '<p class="empty-state" style="padding:20px;">لا توجد طلبات معلقة</p>'}
         </div>
@@ -512,7 +512,7 @@
     const u = await r.json();
     let html = '<div class="shop-grid">';
     u.forEach(x => {
-      html += `<div class="card"><div style="font-weight:700; margin-bottom:8px;">${x.name} (${x.role})</div><div>📞 ${x.phone || ''}</div><button class="btn" style="margin-top:16px;" onclick="approve(${x.id})">✅ موافقة</button></div>`;
+      html += `<div class="card"><div style="font-weight:700; margin-bottom:8px;">${window.escapeHtml(x.name)} (${window.escapeHtml(x.role)})</div><div>📞 ${window.escapeHtml(x.phone || '')}</div><button class="btn" style="margin-top:16px;" onclick="approve(${Number(x.id)})">✅ موافقة</button></div>`;
     });
     html += u.length ? '' : '<p class="empty-state">لا توجد طلبات تسجيل معلقة</p></div>';
     contentArea.innerHTML = html;
@@ -532,9 +532,9 @@
     let html = '<div class="shop-grid">';
     o.forEach(x => {
       html += `<div class="card">
-          <b>#${x.id}</b> - ${x.customer_name}<br>
-          🏪 ${x.shop_name}<br>
-          💰 ${x.total_price} ل.س
+          <b>#${Number(x.id)}</b> - ${window.escapeHtml(x.customer_name)}<br>
+          🏪 ${window.escapeHtml(x.shop_name)}<br>
+          💰 ${window.escapeHtml(x.total_price)} ل.س
           <div class="flex" style="margin-top:16px; flex-wrap: wrap; gap: 8px;">
               <button class="btn" onclick="approveOrder(${x.id})">تأكيد استلام الدفع</button>
               <button class="btn btn-danger" onclick="rejectOrder(${x.id})">❌ رفض</button>
@@ -620,7 +620,7 @@
     const s = await r.json();
     let h = '<input type="text" placeholder="🔍 بحث عن متجر..." id="shopSearch" class="search-input"><div class="shop-grid">';
     s.forEach(x => {
-      h += `<div class="card shop-item"><div class="flex-between"><div class="flex"><span style="font-size:44px;">🏪</span><div><b>${x.shop_name}</b><br>👤 ${x.owner_name}<br>📍 ${x.city_name || ''}<br><span class="badge ${x.is_open ? 'badge-success' : 'badge-warning'}">${x.is_open ? 'مفتوح' : 'مغلق'}</span></div></div><button class="btn btn-danger" onclick="deleteShop(${x.id})"><i data-lucide="trash-2"></i></button></div></div>`;
+      h += `<div class="card shop-item"><div class="flex-between"><div class="flex"><span style="font-size:44px;">🏪</span><div><b>${window.escapeHtml(x.shop_name)}</b><br>👤 ${window.escapeHtml(x.owner_name)}<br>📍 ${window.escapeHtml(x.city_name || '')}<br><span class="badge ${x.is_open ? 'badge-success' : 'badge-warning'}">${x.is_open ? 'مفتوح' : 'مغلق'}</span></div></div><button class="btn btn-danger" onclick="deleteShop(${Number(x.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
     });
     h += s.length ? '' : '<p class="empty-state">لا توجد متاجر</p></div>';
     contentArea.innerHTML = h;
@@ -643,7 +643,7 @@
     const d = await r.json();
     let h = '<input type="text" placeholder="🔍 بحث عن سائق..." id="riderSearch" class="search-input"><div class="shop-grid">';
     d.forEach(x => {
-      h += `<div class="card rider-item"><div class="flex-between"><div class="flex"><span style="font-size:44px;">🛵</span><div><b>${x.name}</b><br>📞 ${x.phone || ''}<br>🚲 ${x.vehicle_type || ''} ${x.vehicle_number || ''}<br><span class="badge ${x.is_approved ? 'badge-success' : 'badge-warning'}">${x.is_approved ? 'مفعل' : 'غير مفعل'}</span></div></div><button class="btn btn-danger" onclick="deleteRider(${x.id})"><i data-lucide="trash-2"></i></button></div></div>`;
+      h += `<div class="card rider-item"><div class="flex-between"><div class="flex"><span style="font-size:44px;">🛵</span><div><b>${window.escapeHtml(x.name)}</b><br>📞 ${window.escapeHtml(x.phone || '')}<br>🚲 ${window.escapeHtml(x.vehicle_type || '')} ${window.escapeHtml(x.vehicle_number || '')}<br><span class="badge ${x.is_approved ? 'badge-success' : 'badge-warning'}">${x.is_approved ? 'مفعل' : 'غير مفعل'}</span></div></div><button class="btn btn-danger" onclick="deleteRider(${Number(x.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
     });
     h += d.length ? '' : '<p class="empty-state">لا يوجد سائقين</p></div>';
     contentArea.innerHTML = h;
@@ -664,9 +664,10 @@
   async function loadCities() {
     const r = await fetch(`${API}/api/admin/cities`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
     const cities = await r.json();
+    window.citiesList = cities;
     let h = '<button class="btn" onclick="openCityModal()" style="margin-bottom:16px;">➕ إضافة مدينة</button><div class="shop-grid">';
     cities.forEach(c => {
-      h += `<div class="card flex-between"><div><b>${c.name}</b> ${c.is_active ? '✅' : '❌'}</div><div><button class="btn btn-outline" style="margin-left:8px;" onclick="editCity(${c.id},'${c.name}',${c.is_active})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteCity(${c.id})"><i data-lucide="trash-2"></i></button></div></div>`;
+      h += `<div class="card flex-between"><div><b>${window.escapeHtml(c.name)}</b> ${c.is_active ? '✅' : '❌'}</div><div><button class="btn btn-outline" style="margin-left:8px;" onclick="editCity(${Number(c.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteCity(${Number(c.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
     });
     h += cities.length ? '' : '<p class="empty-state">لا توجد مدن</p></div>';
     contentArea.innerHTML = h;
@@ -679,7 +680,7 @@
     document.getElementById('cityActiveCheckbox').checked = active;
     document.getElementById('cityModal').style.display = 'flex';
   };
-  window.editCity = (id, name, active) => openCityModal(id, name, active);
+  window.editCity = (id) => { const c = (window.citiesList || []).find(x => x.id === id); if (c) openCityModal(c.id, c.name, c.is_active); };
   window.closeCityModal = () => document.getElementById('cityModal').style.display = 'none';
   window.saveCity = async () => {
     const id = document.getElementById('cityIdInput').value;
@@ -712,9 +713,10 @@
     const zones = await zRes.json();
     const cities = await cRes.json();
     window.citiesList = cities;
+    window.zonesList = zones;
     let h = '<button class="btn" onclick="openZoneModal()" style="margin-bottom:16px;">➕ إضافة منطقة</button><div class="shop-grid">';
     zones.forEach(z => {
-      h += `<div class="card"><b>${z.city_name}</b> - ${z.zone_name}<br>💰 ${z.base_fee} ل.س ${z.is_active ? '✅' : '❌'}<div style="margin-top:12px;"><button class="btn btn-outline" onclick="editZone(${z.id},${z.city_id},'${z.zone_name}',${z.base_fee},${z.is_active})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteZone(${z.id})"><i data-lucide="trash-2"></i></button></div></div>`;
+      h += `<div class="card"><b>${window.escapeHtml(z.city_name)}</b> - ${window.escapeHtml(z.zone_name)}<br>💰 ${window.escapeHtml(z.base_fee)} ل.س ${z.is_active ? '✅' : '❌'}<div style="margin-top:12px;"><button class="btn btn-outline" onclick="editZone(${Number(z.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteZone(${Number(z.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
     });
     h += zones.length ? '' : '<p class="empty-state">لا توجد مناطق</p></div>';
     contentArea.innerHTML = h;
@@ -722,7 +724,7 @@
   }
   window.openZoneModal = (id = null, city_id = '', name = '', fee = '', active = true) => {
     const sel = document.getElementById('zoneCitySelect');
-    sel.innerHTML = window.citiesList.map(c => `<option value="${c.id}" ${c.id == city_id ? 'selected' : ''}>${c.name}</option>`).join('');
+    sel.innerHTML = window.citiesList.map(c => `<option value="${Number(c.id)}" ${c.id == city_id ? 'selected' : ''}>${window.escapeHtml(c.name)}</option>`).join('');
     document.getElementById('zoneModalTitle').innerText = id ? 'تعديل منطقة' : 'إضافة منطقة';
     document.getElementById('zoneIdInput').value = id || '';
     document.getElementById('zoneNameInput').value = name;
@@ -730,7 +732,7 @@
     document.getElementById('zoneActiveCheckbox').checked = active;
     document.getElementById('zoneModal').style.display = 'flex';
   };
-  window.editZone = (id, city_id, name, fee, active) => openZoneModal(id, city_id, name, fee, active);
+  window.editZone = (id) => { const z = (window.zonesList || []).find(x => x.id === id); if (z) openZoneModal(z.id, z.city_id, z.zone_name, z.base_fee, z.is_active); };
   window.closeZoneModal = () => document.getElementById('zoneModal').style.display = 'none';
   window.saveZone = async () => {
     const id = document.getElementById('zoneIdInput').value;
@@ -835,7 +837,7 @@
     const orders = await r.json();
     let h = '<div class="shop-grid">';
     orders.forEach(o => {
-      h += `<div class="card"><b>#${o.id}</b> - ${o.customer_name}<br>🏪 ${o.shop_name}<br>🛵 ${o.rider_name || '-'}<br>💰 ${o.total_price} ل.س (عمولة: ${o.platform_commission} ل.س)<br>📅 ${new Date(o.created_at).toLocaleDateString('ar-SY')}</div>`;
+      h += `<div class="card"><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.customer_name)}<br>🏪 ${window.escapeHtml(o.shop_name)}<br>🛵 ${window.escapeHtml(o.rider_name || '-')}<br>💰 ${window.escapeHtml(o.total_price)} ل.س (عمولة: ${window.escapeHtml(o.platform_commission)} ل.س)<br>📅 ${new Date(o.created_at).toLocaleDateString('ar-SY')}</div>`;
     });
     h += orders.length ? '' : '<p class="empty-state">لا توجد طلبات مكتملة</p></div>';
     contentArea.innerHTML = h;
@@ -846,7 +848,7 @@
     const ratings = await r.json();
     let h = '<div class="shop-grid">';
     ratings.forEach(rating => {
-      h += `<div class="card"><b>طلب #${rating.order_id}</b> | ${rating.from_name} قيّم ${rating.to_name}<br>⭐ ${rating.rating}/5 - ${rating.comment || ''}<br><button class="btn btn-danger" style="margin-top:12px;" onclick="deleteRating(${rating.id})">حذف</button></div>`;
+      h += `<div class="card"><b>طلب #${Number(rating.order_id)}</b> | ${window.escapeHtml(rating.from_name)} قيّم ${window.escapeHtml(rating.to_name)}<br>⭐ ${window.escapeHtml(rating.rating)}/5 - ${window.escapeHtml(rating.comment || '')}<br><button class="btn btn-danger" style="margin-top:12px;" onclick="deleteRating(${Number(rating.id)})">حذف</button></div>`;
     });
     h += ratings.length ? '' : '<p class="empty-state">لا توجد تقييمات</p></div>';
     contentArea.innerHTML = h;
@@ -863,7 +865,7 @@
     let html = '<div style="display:flex; gap:16px; height:80vh;">';
     html += '<div style="width:35%; border-left:1px solid rgba(0,0,0,0.05); padding-left:8px; overflow-y:auto;">';
     users.forEach(u => {
-      html += `<div class="card" style="cursor:pointer;" onclick="selectSupportUser(${u.id})"><b>${u.name}</b> (${u.role})<br>${u.unread_count > 0 ? '<span class="badge badge-warning">' + u.unread_count + ' جديد</span>' : ''}<div style="font-size:0.8rem;">${u.phone || ''}</div></div>`;
+      html += `<div class="card" style="cursor:pointer;" onclick="selectSupportUser(${Number(u.id)})"><b>${window.escapeHtml(u.name)}</b> (${window.escapeHtml(u.role)})<br>${u.unread_count > 0 ? '<span class="badge badge-warning">' + Number(u.unread_count) + ' جديد</span>' : ''}<div style="font-size:0.8rem;">${window.escapeHtml(u.phone || '')}</div></div>`;
     });
     html += '</div><div style="width:65%;" id="supportChatArea"><p class="empty-state" style="padding:40px;">اختر محادثة من القائمة</p></div></div>';
     contentArea.innerHTML = html;
@@ -881,7 +883,7 @@
     let html = `<div class="chat-messages">`;
     messages.forEach(m => {
       const isAdmin = m.is_from_admin;
-      html += `<div class="chat-bubble ${isAdmin ? 'admin' : 'user'}"><div style="font-size:0.7rem; opacity:0.8;">${isAdmin ? 'الدعم' : m.user_name} - ${new Date(m.created_at).toLocaleTimeString('ar-SY')}</div>${m.message}</div>`;
+      html += `<div class="chat-bubble ${isAdmin ? 'admin' : 'user'}"><div style="font-size:0.7rem; opacity:0.8;">${isAdmin ? 'الدعم' : window.escapeHtml(m.user_name)} - ${new Date(m.created_at).toLocaleTimeString('ar-SY')}</div>${window.escapeHtml(m.message)}</div>`;
     });
     html += `</div><div class="chat-input-area"><input type="text" id="adminReplyInput" placeholder="اكتب رداً..."><button class="btn" onclick="sendAdminReply(${userId})">إرسال</button></div>`;
     area.innerHTML = html;

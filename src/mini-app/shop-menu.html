@@ -84,9 +84,9 @@
       const data = await res.json();
       let html = '<div class="product-grid">';
       for (let cat in data.categories) {
-        html += `<div class="category">📌 ${cat}</div>`;
+        html += `<div class="category">📌 ${window.escapeHtml(cat)}</div>`;
         data.categories[cat].forEach(p => {
-          const imgHtml = p.image_url ? `<img src="${p.image_url}">` : '<div style="height:180px; background:#e0e4e8; display:flex; align-items:center; justify-content:center; color:#64748b;">📷</div>';
+          const imgHtml = p.image_url ? `<img src="${window.escapeHtml(p.image_url)}">` : '<div style="height:180px; background:#e0e4e8; display:flex; align-items:center; justify-content:center; color:#64748b;">📷</div>';
           let optionsHtml = '';
           if (p.options) {
             try {
@@ -94,11 +94,11 @@
               if (Array.isArray(opts) && opts.length) {
                 if (opts.length <= 3) {
                   optionsHtml = '<div class="option-buttons">';
-                  opts.forEach(opt => optionsHtml += `<button class="option-btn" data-price="${opt.price}">${opt.name} +${opt.price}</button>`);
+                  opts.forEach(opt => optionsHtml += `<button class="option-btn" data-price="${window.escapeHtml(opt.price)}">${window.escapeHtml(opt.name)} +${window.escapeHtml(opt.price)}</button>`);
                   optionsHtml += '</div>';
                 } else {
                   optionsHtml = `<select class="option-select" style="width:100%; padding:10px; border-radius:60px; border:1px solid #ccc; margin:10px 0; background:rgba(255,255,255,0.5);">`;
-                  opts.forEach(opt => optionsHtml += `<option value="${opt.name}" data-price="${opt.price}">${opt.name} (+${opt.price})</option>`);
+                  opts.forEach(opt => optionsHtml += `<option value="${window.escapeHtml(opt.name)}" data-price="${window.escapeHtml(opt.price)}">${window.escapeHtml(opt.name)} (+${window.escapeHtml(opt.price)})</option>`);
                   optionsHtml += '</select>';
                 }
               }
@@ -107,10 +107,10 @@
           html += `<div class="product-card">
             ${imgHtml}
             <div class="product-info">
-              <b>${p.name}</b>
-              <div class="price">${p.price} ل.س</div>
+              <b>${window.escapeHtml(p.name)}</b>
+              <div class="price">${window.escapeHtml(p.price)} ل.س</div>
               ${optionsHtml}
-              <button class="add-btn" data-id="${p.id}" data-name="${p.name}" data-price="${p.price}"><i data-lucide="plus"></i> أضف للسلة</button>
+              <button class="add-btn" data-id="${Number(p.id)}" data-name="${window.escapeHtml(p.name)}" data-price="${window.escapeHtml(p.price)}"><i data-lucide="plus"></i> أضف للسلة</button>
             </div>
           </div>`;
         });
@@ -147,7 +147,7 @@
       document.querySelectorAll('.option-btn').forEach(btn => {
         btn.onclick = (e) => { e.stopPropagation(); const parent = btn.parentNode; parent.querySelectorAll('.option-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); };
       });
-    } catch(e) { container.innerHTML = `<div class="empty-state">⚠️ ${e.message}</div>`; }
+    } catch(e) { container.innerHTML = `<div class="empty-state">⚠️ ${window.escapeHtml(e.message)}</div>`; }
   }
 
   async function loadRating() {

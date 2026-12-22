@@ -70,7 +70,7 @@
         container.innerHTML = `
           <div class="hero">
             <div class="hero-emoji">👋</div>
-            <h2>مرحباً ${name}!</h2>
+            <h2>مرحباً ${window.escapeHtml(name)}!</h2>
             <p>ماذا تود أن تفعل اليوم؟</p>
           </div>
           <a href="customer-home.html" class="btn btn-primary">🍔 تصفح المتاجر</a>
@@ -81,7 +81,7 @@
         `;
         if (typeof lucide !== 'undefined') lucide.createIcons();
       } catch (e) {
-        container.innerHTML = `<div class="empty-state"><div style="font-size:64px;">⚠️</div><p>${e.message}</p><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button></div>`;
+        container.innerHTML = `<div class="empty-state"><div style="font-size:64px;">⚠️</div><p>${window.escapeHtml(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button></div>`;
       }
     }
     init();

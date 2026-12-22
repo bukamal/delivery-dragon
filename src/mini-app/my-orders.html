@@ -63,10 +63,10 @@
     else if (currentFilter === 'completed') filtered = allOrders.filter(o => o.status === 'completed');
     const html = filtered.map(o => {
       const items = window.parseOrderItems(o.items);
-      const itemsText = items.map(i => `${i.name} ×${i.quantity}`).join('، ');
+      const itemsText = items.map(i => `${window.escapeHtml(i.name)} ×${Number(i.quantity) || 0}`).join('، ');
       return `<div class="order-card">
-        <div style="display:flex; justify-content:space-between;"><b>#${o.id}</b><span class="status status-${o.status}">${o.status}</span></div>
-        <div style="margin:8px 0;">${o.shop_name}</div><div>💰 ${o.total_price} ل.س</div><div style="font-size:0.9rem; color:#64748b;">${itemsText}</div>
+        <div style="display:flex; justify-content:space-between;"><b>#${Number(o.id)}</b><span class="status status-${window.escapeHtml(o.status)}">${window.escapeHtml(o.status)}</span></div>
+        <div style="margin:8px 0;">${window.escapeHtml(o.shop_name)}</div><div>💰 ${window.escapeHtml(o.total_price)} ل.س</div><div style="font-size:0.9rem; color:#64748b;">${itemsText}</div>
         <div style="margin-top:16px; display:flex; gap:8px; flex-wrap:wrap;">
           ${o.status==='completed'?`<button class="btn" onclick="reorder(${o.id})">🔄 أعد الطلب</button>`:''}
           ${o.status==='completed'?`<button class="btn btn-outline" onclick="openModal(${o.id})"><i data-lucide="star"></i> تقييم</button>`:''}

@@ -143,7 +143,7 @@
           const order = orders.find(o => o.id == orderId);
           if (order) {
             const items = window.parseOrderItems(order.items);
-            const itemsText = items.map(i => `${i.name} ×${i.quantity}`).join('، ');
+            const itemsText = items.map(i => `${window.escapeHtml(i.name)} ×${Number(i.quantity) || 0}`).join('، ');
             orderItemsDiv.innerHTML = `<b>📦 الطلب:</b> ${itemsText}<br><b>💰 الإجمالي:</b> ${order.total_price} ل.س`;
           } else {
             orderItemsDiv.innerHTML = '<p>تفاصيل الطلب غير متوفرة</p>';
@@ -197,7 +197,7 @@
 
     } catch (error) {
       statusMsg.innerText = 'تعذر التحديث';
-      orderItemsDiv.innerHTML = `<div class="error-message">❌ ${error.message}</div>`;
+      orderItemsDiv.innerHTML = `<div class="error-message">❌ ${window.escapeHtml(error.message)}</div>`;
     } finally {
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }

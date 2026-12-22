@@ -99,10 +99,10 @@
       orders.forEach(o => {
         let dist = '-', eta = '-';
         if (currentPosition && o.shop_lat && o.shop_lng) { const d = calculateDistance(currentPosition.lat, currentPosition.lng, o.shop_lat, o.shop_lng); dist = `${d} كم`; eta = `${Math.round(d*3)} دقيقة`; }
-        html += `<div class="order-card"><div class="flex-between"><div><b>#${o.id}</b> - ${o.shop_name}</div><span>${o.delivery_fee} ل.س</span></div><div>📍 ${o.address||o.shop_address}</div><div class="flex-between"><span>${dist}</span><span>${eta}</span></div><div class="flex" style="margin-top:12px;"><button class="btn" onclick="accept('${o.id}')">قبول</button><button class="btn btn-danger" onclick="reject('${o.id}')">رفض</button></div></div>`;
+        html += `<div class="order-card"><div class="flex-between"><div><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.shop_name)}</div><span>${window.escapeHtml(o.delivery_fee)} ل.س</span></div><div>📍 ${window.escapeHtml(o.address||o.shop_address)}</div><div class="flex-between"><span>${dist}</span><span>${eta}</span></div><div class="flex" style="margin-top:12px;"><button class="btn" onclick="accept('${Number(o.id)}')">قبول</button><button class="btn btn-danger" onclick="reject('${Number(o.id)}')">رفض</button></div></div>`;
       });
       c.innerHTML = html;
-    } catch(e) { c.innerHTML = `<div class="error">❌ ${e.message}</div>`; }
+    } catch(e) { c.innerHTML = `<div class="error">❌ ${window.escapeHtml(e.message)}</div>`; }
     if(typeof lucide !== 'undefined') lucide.createIcons();
   }
   
@@ -138,8 +138,8 @@
     const r = await fetch(`${API}/api/rider/active-order`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const o = await r.json();
     if(!o) { c.innerHTML = '<div style="text-align:center;padding:40px">لا يوجد طلب نشط</div>'; return; }
     const s = await fetch(`${API}/api/orders/${o.id}/status`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const st = await s.json();
-    c.innerHTML = `<div class="order-card"><b>#${o.id}</b> - ${o.shop_name}<br>📞 ${o.customer_phone||''}<br>📍 ${o.address}<br>💰 ${o.delivery_fee} ل.س
-      <div class="code-box"><div>🔐 كود التأكيد</div><div class="code-value">${o.confirmation_code||'----'}</div>${st.code_verified?'<span class="verified-badge">✅ تم التحقق</span>':'<span>⏳ بانتظار الكود</span>'}</div>
+    c.innerHTML = `<div class="order-card"><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.shop_name)}<br>📞 ${window.escapeHtml(o.customer_phone||'')}<br>📍 ${window.escapeHtml(o.address)}<br>💰 ${window.escapeHtml(o.delivery_fee)} ل.س
+      <div class="code-box"><div>🔐 كود التأكيد</div><div class="code-value">${window.escapeHtml(o.confirmation_code||'----')}</div>${st.code_verified?'<span class="verified-badge">✅ تم التحقق</span>':'<span>⏳ بانتظار الكود</span>'}</div>
       ${!o.pickup_verified ? '<p>⏳ بانتظار تأكيد الاستلام من المتجر</p>' : ''}
       <button class="btn" onclick="complete(${o.id})" ${!st.code_verified || !o.pickup_verified?'disabled':''}>تم التوصيل</button>
       <button class="btn btn-danger" onclick="cancelOrder(${o.id})">تعذر التوصيل</button>
@@ -160,7 +160,7 @@
   async function loadHistory() {
     const c = document.getElementById('historyPanel'); c.innerHTML = '<div class="skeleton"></div>';
     const r = await fetch(`${API}/api/rider/history`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const orders = await r.json();
-    c.innerHTML = orders.length ? orders.map(o=>`<div class="order-card"><b>#${o.id}</b> - ${o.shop_name}<br>💰 ${o.total_price} ل.س<br>📅 ${new Date(o.created_at).toLocaleDateString('ar-SY')}</div>`).join('') : '<div style="text-align:center;padding:40px">لا سجل</div>';
+    c.innerHTML = orders.length ? orders.map(o=>`<div class="order-card"><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.shop_name)}<br>💰 ${window.escapeHtml(o.total_price)} ل.س<br>📅 ${new Date(o.created_at).toLocaleDateString('ar-SY')}</div>`).join('') : '<div style="text-align:center;padding:40px">لا سجل</div>';
   }
 </script>
 </body>

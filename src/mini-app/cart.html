@@ -71,9 +71,9 @@
       item.imageUrl = imageUrl;
       localStorage.setItem('dragon_cart', JSON.stringify(cart));
       html += `<div class="cart-item">
-        ${imageUrl ? `<img src="${imageUrl}" class="cart-item-img">` : '<div class="cart-item-img" style="display:flex; align-items:center; justify-content:center;">📷</div>'}
+        ${imageUrl ? `<img src="${window.escapeHtml(imageUrl)}" class="cart-item-img">` : '<div class="cart-item-img" style="display:flex; align-items:center; justify-content:center;">📷</div>'}
         <div class="cart-item-info">
-          <b>${item.name}</b> ${item.optionName ? '('+item.optionName+')' : ''}<br>
+          <b>${window.escapeHtml(item.name)}</b> ${item.optionName ? '('+window.escapeHtml(item.optionName)+')' : ''}<br>
           ${item.price} ل.س
           <div class="cart-item-actions">
             <button class="qty-btn" onclick="update(${cart.indexOf(item)},-1)">−</button><span>${item.quantity}</span>
@@ -104,7 +104,7 @@
         const data = await nominatimRes.json();
         const city = data.address.city || data.address.town || data.address.village || data.address.state || 'غير معروفة';
         document.getElementById('cityDisplay').value = city;
-        document.getElementById('locationStatus').innerHTML = `✅ تم تحديد الموقع والمدينة: ${city}`;
+        document.getElementById('locationStatus').innerHTML = `✅ تم تحديد الموقع والمدينة: ${window.escapeHtml(city)}`;
         tg.showPopup({ title:'✅ تم التحديد', message:`تم تحديد موقعك والمدينة: ${city}` });
       } catch (error) { document.getElementById('cityDisplay').value = 'غير معروفة'; }
     }, err => { document.getElementById('locationStatus').innerText = '❌ فشل تحديد الموقع: ' + err.message; });
@@ -126,9 +126,9 @@
       let paymentHtml = '';
       if (data.payment?.name && data.payment?.wallet) {
         paymentHtml = `<div style="background:#f8f9fa; border-radius:24px; padding:22px; margin:24px 0; text-align:left; direction:ltr;">
-          <p><strong>اسم المستلم:</strong> ${data.payment.name}</p>
-          <p><strong>رقم المحفظة:</strong> <span id="walletNumber">${data.payment.wallet}</span> <button onclick="copyWallet()" style="background:#e67e22; color:#fff; border:none; padding:8px 16px; border-radius:30px;">📋 نسخ</button></p>
-          <p style="color:#e67e22;">${data.payment.instructions}</p>
+          <p><strong>اسم المستلم:</strong> ${window.escapeHtml(data.payment.name)}</p>
+          <p><strong>رقم المحفظة:</strong> <span id="walletNumber">${window.escapeHtml(data.payment.wallet)}</span> <button onclick="copyWallet()" style="background:#e67e22; color:#fff; border:none; padding:8px 16px; border-radius:30px;">📋 نسخ</button></p>
+          <p style="color:#e67e22;">${window.escapeHtml(data.payment.instructions)}</p>
         </div>`;
       }
       document.body.innerHTML = `<div style="text-align:center;padding:48px"><h2>✅ تم إنشاء الطلب #${data.order_id}</h2><p>المبلغ: ${currentTotal} ل.س</p>${paymentHtml}<p>📸 أرسل لقطة الدفع في البوت</p><button class="order-btn" onclick="Telegram.WebApp.close()">فتح البوت</button></div>`;

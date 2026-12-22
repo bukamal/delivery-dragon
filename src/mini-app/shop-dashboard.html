@@ -137,9 +137,9 @@
         <div class="kpi-card"><div class="kpi-value">${stats.today_revenue||0} ل.س</div><div>إيرادات اليوم</div></div>
         <div class="kpi-card"><div class="kpi-value">${stats.active_orders||0}</div><div>طلبات نشطة</div></div>
       </div>
-      <div class="card"><h3>آخر الطلبات</h3>${orders.length ? orders.slice(0,5).map(o=>`<div class="flex-between"><span>#${o.id} - ${o.customer_name}</span><span class="status-badge status-${o.status}">${o.status}</span></div>`).join('') : '<p>لا توجد طلبات نشطة</p>'}</div>`;
+      <div class="card"><h3>آخر الطلبات</h3>${orders.length ? orders.slice(0,5).map(o=>`<div class="flex-between"><span>#${Number(o.id)} - ${window.escapeHtml(o.customer_name)}</span><span class="status-badge status-${window.escapeHtml(o.status)}">${window.escapeHtml(o.status)}</span></div>`).join('') : '<p>لا توجد طلبات نشطة</p>'}</div>`;
     } catch(e) {
-      contentArea.innerHTML = `<div class="error-message">❌ ${e.message}</div>`;
+      contentArea.innerHTML = `<div class="error-message">❌ ${window.escapeHtml(e.message)}</div>`;
     }
   }
 
@@ -155,16 +155,16 @@
       } else {
         orders.forEach(o => {
           const items = window.parseOrderItems(o.items);
-          const itemsText = items.map(i=>`${i.name} ×${i.quantity}`).join('، ');
+          const itemsText = items.map(i=>`${window.escapeHtml(i.name)} ×${Number(i.quantity) || 0}`).join('، ');
           const isDelivering = o.status === 'delivering';
           const pickupVerified = o.pickup_verified;
           
-          html += `<div class="order-card"><div class="order-header" onclick="this.nextElementSibling.classList.toggle('open')"><div><b>#${o.id}</b> - ${o.customer_name}</div><span class="status-badge status-${o.status}">${o.status}</span></div>
+          html += `<div class="order-card"><div class="order-header" onclick="this.nextElementSibling.classList.toggle('open')"><div><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.customer_name)}</div><span class="status-badge status-${window.escapeHtml(o.status)}">${window.escapeHtml(o.status)}</span></div>
             <div class="order-details">
               <p>📦 ${itemsText}</p>
-              <p>💰 ${o.total_price} ل.س</p>
-              ${!archived && o.status !== 'delivering' ? `<select onchange="updateOrderStatus('${o.id}', this.value)"><option value="preparing" ${o.status==='preparing'?'selected':''}>تحضير</option><option value="ready_for_pickup" ${o.status==='ready_for_pickup'?'selected':''}>جاهز للتوصيل</option></select>` : ''}
-              ${!archived && isDelivering && !pickupVerified ? `<button class="btn" onclick="openPickupModal('${o.id}')" style="margin-top:10px;">✅ تأكيد استلام السائق</button>` : ''}
+              <p>💰 ${window.escapeHtml(o.total_price)} ل.س</p>
+              ${!archived && o.status !== 'delivering' ? `<select onchange="updateOrderStatus('${Number(o.id)}', this.value)"><option value="preparing" ${o.status==='preparing'?'selected':''}>تحضير</option><option value="ready_for_pickup" ${o.status==='ready_for_pickup'?'selected':''}>جاهز للتوصيل</option></select>` : ''}
+              ${!archived && isDelivering && !pickupVerified ? `<button class="btn" onclick="openPickupModal('${Number(o.id)}')" style="margin-top:10px;">✅ تأكيد استلام السائق</button>` : ''}
               ${pickupVerified ? '<p style="color:green; margin-top:10px;">✔️ تم تأكيد الاستلام</p>' : ''}
             </div>
           </div>`;
@@ -172,7 +172,7 @@
       }
       contentArea.innerHTML = html;
     } catch(e) {
-      contentArea.innerHTML = `<div class="error-message">❌ ${e.message}<br><button class="btn" onclick="refreshCurrentPage()">إعادة المحاولة</button></div>`;
+      contentArea.innerHTML = `<div class="error-message">❌ ${window.escapeHtml(e.message)}<br><button class="btn" onclick="refreshCurrentPage()">إعادة المحاولة</button></div>`;
     }
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
@@ -237,16 +237,16 @@
       if (!res.ok) throw new Error('فشل تحميل المنتجات');
       const products = await res.json();
       let html = `<div class="flex-between"><input type="text" id="productSearch" placeholder="بحث..."><button class="btn" onclick="openProductModal()">➕ إضافة</button></div><div class="product-grid" id="productGrid">`;
-      products.forEach(p => { html += `<div class="product-card"><img src="${p.image_url||'https://via.placeholder.com/150'}"><div class="product-info"><b>${p.name}</b><div class="price">${p.price} ل.س</div><div class="flex"><button class="btn" onclick="editProduct(${p.id})">✏️</button><button class="btn btn-danger" onclick="deleteProduct(${p.id})">🗑️</button></div></div></div>`; });
+      products.forEach(p => { html += `<div class="product-card"><img src="${window.escapeHtml(p.image_url||'https://via.placeholder.com/150')}"><div class="product-info"><b>${window.escapeHtml(p.name)}</b><div class="price">${window.escapeHtml(p.price)} ل.س</div><div class="flex"><button class="btn" onclick="editProduct(${Number(p.id)})">✏️</button><button class="btn btn-danger" onclick="deleteProduct(${Number(p.id)})">🗑️</button></div></div></div>`; });
       html += '</div>'; contentArea.innerHTML = html;
       document.getElementById('productSearch')?.addEventListener('input', e => { const term = e.target.value.toLowerCase(); document.querySelectorAll('.product-card').forEach(c => c.style.display = c.innerText.toLowerCase().includes(term) ? 'block' : 'none'); });
     } catch(e) {
-      contentArea.innerHTML = `<div class="error-message">❌ ${e.message}</div>`;
+      contentArea.innerHTML = `<div class="error-message">❌ ${window.escapeHtml(e.message)}</div>`;
     }
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
 
-  function addOptionRow(optName='', optPrice='') { const div = document.createElement('div'); div.className = 'option-row'; div.innerHTML = `<input type="text" placeholder="اسم الخيار" value="${optName}"><input type="number" placeholder="السعر" value="${optPrice}"><button type="button" class="btn btn-danger" onclick="this.parentElement.remove()">🗑️</button>`; document.getElementById('optionsContainer').appendChild(div); }
+  function addOptionRow(optName='', optPrice='') { const div = document.createElement('div'); div.className = 'option-row'; div.innerHTML = `<input type="text" placeholder="اسم الخيار" value="${window.escapeHtml(optName)}"><input type="number" placeholder="السعر" value="${window.escapeHtml(optPrice)}"><button type="button" class="btn btn-danger" onclick="this.parentElement.remove()">🗑️</button>`; document.getElementById('optionsContainer').appendChild(div); }
   function openProductModal(product=null) { editingProduct = product; document.getElementById('modalTitle').innerText = product ? 'تعديل منتج' : 'إضافة منتج'; document.getElementById('productId').value = product?.id || ''; document.getElementById('productName').value = product?.name || ''; document.getElementById('productPrice').value = product?.price || ''; document.getElementById('optionsContainer').innerHTML = ''; if (product?.options) { try { const opts = typeof product.options === 'string' ? JSON.parse(product.options) : product.options; if (Array.isArray(opts)) opts.forEach(o => addOptionRow(o.name, o.price)); } catch(e) {} } const preview = document.getElementById('imagePreview'); if (product?.image_url) { preview.src = product.image_url; preview.style.display = 'block'; } else { preview.style.display = 'none'; } loadProductCategoriesForSelect(product?.category_id); document.getElementById('productModal').style.display = 'flex'; }
   async function loadProductCategoriesForSelect(selectedId = null) { const res = await fetch(`${API}/api/shop/product-categories`,{headers:{'X-Telegram-Init-Data':tg.initData}}); productCategories = await res.json(); const sel = document.getElementById('productCategory'); sel.innerHTML = '<option value="">بدون تصنيف</option>'; productCategories.forEach(c => { const opt = new Option(c.name, c.id); if (c.id === selectedId) opt.selected = true; sel.add(opt); }); }
   function closeProductModal() { document.getElementById('productModal').style.display = 'none'; editingProduct = null; }
@@ -255,14 +255,14 @@
   window.editProduct = async (id) => { const res = await fetch(`${API}/api/shop/products/${id}`,{headers:{'X-Telegram-Init-Data':tg.initData}}); if(res.ok) openProductModal(await res.json()); else tg.showAlert('تعذر تحميل المنتج'); };
   window.deleteProduct = async (id) => { tg.showConfirm('حذف المنتج؟', async ok => { if(!ok) return; await fetch(`${API}/api/shop/products/${id}`,{method:'DELETE',headers:{'X-Telegram-Init-Data':tg.initData}}); loadProducts(); }); };
 
-  async function loadCategoriesList() { const res = await fetch(`${API}/api/shop/product-categories`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const cats = await res.json(); let html = `<button class="btn" onclick="openCategoryModal()">➕ إضافة تصنيف</button><div id="categoryList" style="margin-top:20px;">`; cats.forEach(c => { html += `<div class="card flex-between"><div><b>${c.name}</b> (ترتيب: ${c.display_order})</div><div><button class="btn" onclick="editCategory(${c.id},'${c.name}',${c.display_order})">✏️</button><button class="btn btn-danger" onclick="deleteCategory(${c.id})">🗑️</button></div></div>`; }); html += '</div>'; contentArea.innerHTML = html; }
+  async function loadCategoriesList() { const res = await fetch(`${API}/api/shop/product-categories`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const cats = await res.json(); productCategories = cats; let html = `<button class="btn" onclick="openCategoryModal()">➕ إضافة تصنيف</button><div id="categoryList" style="margin-top:20px;">`; cats.forEach(c => { html += `<div class="card flex-between"><div><b>${window.escapeHtml(c.name)}</b> (ترتيب: ${Number(c.display_order) || 0})</div><div><button class="btn" onclick="editCategory(${Number(c.id)})">✏️</button><button class="btn btn-danger" onclick="deleteCategory(${Number(c.id)})">🗑️</button></div></div>`; }); html += '</div>'; contentArea.innerHTML = html; }
   function openCategoryModal(id=null, name='', order=0) { document.getElementById('categoryModalTitle').innerText = id ? 'تعديل تصنيف' : 'إضافة تصنيف'; document.getElementById('categoryId').value = id||''; document.getElementById('categoryName').value = name; document.getElementById('categoryOrder').value = order; document.getElementById('categoryModal').style.display = 'flex'; }
-  window.editCategory = (id, name, order) => openCategoryModal(id, name, order);
+  window.editCategory = (id) => { const c = productCategories.find(x => x.id === id); if (c) openCategoryModal(c.id, c.name, c.display_order); };
   window.closeCategoryModal = () => document.getElementById('categoryModal').style.display = 'none';
   async function saveCategory() { const id = document.getElementById('categoryId').value, name = document.getElementById('categoryName').value.trim(), display_order = parseInt(document.getElementById('categoryOrder').value)||0; if(!name) return tg.showAlert('اسم التصنيف مطلوب'); const url = id ? `${API}/api/shop/product-categories/${id}` : `${API}/api/shop/product-categories`, method = id ? 'PUT' : 'POST'; try { const res = await fetch(url, {method, headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData}, body:JSON.stringify({name, display_order})}); if(!res.ok) throw new Error((await res.json()).error); closeCategoryModal(); loadCategoriesList(); } catch(e) { tg.showAlert('❌ '+e.message); } }
   window.deleteCategory = async (id) => { tg.showConfirm('حذف التصنيف؟', async ok => { if(!ok) return; await fetch(`${API}/api/shop/product-categories/${id}`,{method:'DELETE',headers:{'X-Telegram-Init-Data':tg.initData}}); loadCategoriesList(); }); };
 
-  async function loadSettings() { const res = await fetch(`${API}/api/shop/profile`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const shop = await res.json(); contentArea.innerHTML = `<div class="card"><h3>📍 موقع المتجر</h3><p>${shop.latitude ? `✅ ${shop.latitude}, ${shop.longitude}` : '❌ غير محدد'}</p><button class="btn" onclick="updateShopLocation()">تحديث الموقع</button></div>`; }
+  async function loadSettings() { const res = await fetch(`${API}/api/shop/profile`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const shop = await res.json(); contentArea.innerHTML = `<div class="card"><h3>📍 موقع المتجر</h3><p>${shop.latitude ? `✅ ${Number(shop.latitude)}, ${Number(shop.longitude)}` : '❌ غير محدد'}</p><button class="btn" onclick="updateShopLocation()">تحديث الموقع</button></div>`; }
   window.updateShopLocation = () => { if (!navigator.geolocation) return tg.showAlert('متصفحك لا يدعم تحديد الموقع'); navigator.geolocation.getCurrentPosition(async pos => { const {latitude, longitude} = pos.coords; const res = await fetch(`${API}/api/shop/location`,{method:'PUT',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({latitude, longitude})}); if(res.ok) { tg.showAlert('✅ تم تحديث الموقع'); loadSettings(); } else { const err = await res.json(); tg.showAlert('❌ '+ (err.error||'فشل')); } }, err => tg.showAlert('❌ فشل تحديد الموقع: '+err.message)); };
 
   loadOverview();

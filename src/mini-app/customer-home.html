@@ -76,7 +76,7 @@
   function renderCategoryFilters() {
     const cont = document.getElementById('categoryFilter');
     cont.innerHTML = `<div class="filter-chip ${!selectedCategory?'active':''}" onclick="filterByCategory(null)">الكل</div>`;
-    categories.forEach(c => cont.innerHTML += `<div class="filter-chip ${selectedCategory===c.id?'active':''}" onclick="filterByCategory(${c.id})">${c.icon} ${c.name}</div>`);
+    categories.forEach(c => cont.innerHTML += `<div class="filter-chip ${selectedCategory===c.id?'active':''}" onclick="filterByCategory(${Number(c.id)})">${window.escapeHtml(c.icon)} ${window.escapeHtml(c.name)}</div>`);
   }
   window.filterByCategory = (catId) => { selectedCategory = catId; renderCategoryFilters(); loadShops(); };
   async function loadCities() {
@@ -99,8 +99,8 @@
     cont.innerHTML = list.map(s => {
       const isFav = favorites.includes(s.id);
       return `<div class="shop-card" onclick="location.href='shop-menu.html?id=${s.id}&name=${encodeURIComponent(s.shop_name)}'">
-        <div class="shop-icon">${s.icon || '🏪'}</div>
-        <div class="shop-info" style="flex:1"><h3>${s.shop_name}</h3><p>📍 ${s.address || ''}</p></div>
+        <div class="shop-icon">${window.escapeHtml(s.icon || '🏪')}</div>
+        <div class="shop-info" style="flex:1"><h3>${window.escapeHtml(s.shop_name)}</h3><p>📍 ${window.escapeHtml(s.address || '')}</p></div>
         <button class="favorite-btn" onclick="event.stopPropagation(); toggleFavorite(${s.id})">${isFav?'❤️':'🤍'}</button>
       </div>`;
     }).join('');
