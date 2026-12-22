@@ -153,7 +153,7 @@
         html += '<p class="empty-state">لا توجد طلبات</p>';
       } else {
         orders.forEach(o => {
-          let items = []; try { items = JSON.parse(o.items); } catch(e){}
+          const items = window.parseOrderItems(o.items);
           const itemsText = items.map(i=>`${i.name} ×${i.quantity}`).join('، ');
           const isDelivering = o.status === 'delivering';
           const pickupVerified = o.pickup_verified;

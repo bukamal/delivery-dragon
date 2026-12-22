@@ -141,8 +141,7 @@
           const orders = await detailsRes.json();
           const order = orders.find(o => o.id == orderId);
           if (order) {
-            let items = [];
-            try { items = JSON.parse(order.items); } catch(e) {}
+            const items = window.parseOrderItems(order.items);
             const itemsText = items.map(i => `${i.name} ×${i.quantity}`).join('، ');
             orderItemsDiv.innerHTML = `<b>📦 الطلب:</b> ${itemsText}<br><b>💰 الإجمالي:</b> ${order.total_price} ل.س`;
           } else {

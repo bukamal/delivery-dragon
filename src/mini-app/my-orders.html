@@ -61,7 +61,7 @@
     if (currentFilter === 'active') filtered = allOrders.filter(o => !['completed','rejected'].includes(o.status));
     else if (currentFilter === 'completed') filtered = allOrders.filter(o => o.status === 'completed');
     const html = filtered.map(o => {
-      let items = []; try { items = JSON.parse(o.items); } catch(e) {}
+      const items = window.parseOrderItems(o.items);
       const itemsText = items.map(i => `${i.name} ×${i.quantity}`).join('، ');
       return `<div class="order-card">
         <div style="display:flex; justify-content:space-between;"><b>#${o.id}</b><span class="status status-${o.status}">${o.status}</span></div>
@@ -80,7 +80,9 @@
 
   window.reorder = (id) => {
     const order = allOrders.find(o => o.id === id);
-    const cart = JSON.parse(order.items).map(i => ({ id: i.id, name: i.name, price: i.price, shopId: order.shop_id, shopName: order.shop_name, quantity: i.quantity }));
+    const items = window.parseOrderItems(order?.items);
+    if (!items.length) return tg.showAlert('تفاصيل الطلب غير متاحة لإعادة الطلب');
+    const cart = items.map(i => ({ id: i.id, name: i.name, price: i.price, shopId: order.shop_id, shopName: order.shop_name, quantity: i.quantity }));
     localStorage.setItem('dragon_cart', JSON.stringify(cart));
     location.href = 'cart.html';
   };

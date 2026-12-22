@@ -105,8 +105,32 @@
     if(typeof lucide !== 'undefined') lucide.createIcons();
   }
   
-  window.accept = async id => { tg.HapticFeedback.impactOccurred('heavy'); await fetch(`${API}/api/rider/accept-order`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({order_id:id})}); loadAvailable(); loadActive(); loadStats(); document.querySelector('[data-tab="active"]').click(); };
-  window.reject = async id => { tg.showConfirm('رفض الطلب؟', async ok => { if(ok) await fetch(`${API}/api/rider/reject-order`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({order_id:id})}); loadAvailable(); }); };
+  const pendingOrders = new Set();
+  async function runOrderAction(id, action, onSuccess) {
+    const key = String(id);
+    if (pendingOrders.has(key)) return;
+    pendingOrders.add(key);
+    try {
+      await window.requestJson(`${API}/api/rider/${action}`, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},
+        body: JSON.stringify({order_id:id})
+      });
+      await onSuccess();
+    } catch (error) {
+      tg.showAlert(error.message || 'تعذر تنفيذ العملية، تحقق من الاتصال');
+    } finally {
+      pendingOrders.delete(key);
+    }
+  }
+  window.accept = id => runOrderAction(id, 'accept-order', async () => {
+    tg.HapticFeedback.impactOccurred('heavy');
+    await loadStats();
+    document.querySelector('[data-tab="active"]').click();
+  });
+  window.reject = id => tg.showConfirm('رفض الطلب؟', ok => {
+    if (ok) runOrderAction(id, 'reject-order', loadAvailable);
+  });
   
   async function loadActive() {
     const c = document.getElementById('activePanel'); c.innerHTML = '<div class="skeleton"></div>';
@@ -115,13 +139,22 @@
     const s = await fetch(`${API}/api/orders/${o.id}/status`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const st = await s.json();
     c.innerHTML = `<div class="order-card"><b>#${o.id}</b> - ${o.shop_name}<br>📞 ${o.customer_phone||''}<br>📍 ${o.address}<br>💰 ${o.delivery_fee} ل.س
       <div class="code-box"><div>🔐 كود التأكيد</div><div class="code-value">${o.confirmation_code||'----'}</div>${st.code_verified?'<span class="verified-badge">✅ تم التحقق</span>':'<span>⏳ بانتظار الكود</span>'}</div>
-      <button class="btn" onclick="complete(${o.id})" ${!st.code_verified?'disabled':''}>تم التوصيل</button>
+      ${!o.pickup_verified ? '<p>⏳ بانتظار تأكيد الاستلام من المتجر</p>' : ''}
+      <button class="btn" onclick="complete(${o.id})" ${!st.code_verified || !o.pickup_verified?'disabled':''}>تم التوصيل</button>
       <button class="btn btn-danger" onclick="cancelOrder(${o.id})">تعذر التوصيل</button>
     </div>`;
     if(o.shop_lat&&o.shop_lng&&o.delivery_lat&&o.delivery_lng){ setTimeout(()=>{ const mapEl=document.createElement('div'); mapEl.className='map-mini'; c.querySelector('.order-card').appendChild(mapEl); const map=L.map(mapEl).setView([o.shop_lat,o.shop_lng],13); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map); L.marker([o.shop_lat,o.shop_lng]).addTo(map).bindPopup('🏪'); L.marker([o.delivery_lat,o.delivery_lng]).addTo(map).bindPopup('📍'); },100); }
   }
-  window.complete = async id => { await fetch(`${API}/api/rider/complete-order`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({order_id:id})}); loadActive(); loadStats(); document.querySelector('[data-tab="available"]').click(); };
-  window.cancelOrder = async id => { tg.showConfirm('تعذر التوصيل؟', async ok => { if(ok) await fetch(`${API}/api/rider/cancel-order`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({order_id:id})}); loadActive(); loadAvailable(); }); };
+  window.complete = id => runOrderAction(id, 'complete-order', async () => {
+    await loadStats();
+    document.querySelector('[data-tab="available"]').click();
+  });
+  window.cancelOrder = id => tg.showConfirm('تعذر التوصيل؟', ok => {
+    if (ok) runOrderAction(id, 'cancel-order', async () => {
+      await loadActive();
+      await loadAvailable();
+    });
+  });
   
   async function loadHistory() {
     const c = document.getElementById('historyPanel'); c.innerHTML = '<div class="skeleton"></div>';
