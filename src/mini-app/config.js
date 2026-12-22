@@ -1,5 +1,9 @@
 window.SHAHIN_API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
 
+window.escapeHtml = function (value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+};
+
 // pg returns JSONB as arrays; older responses may contain serialized JSON.
 window.parseOrderItems = function (value) {
   if (typeof value === 'string') {

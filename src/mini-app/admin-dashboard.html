@@ -792,19 +792,43 @@
   }
 
   async function loadFinance() {
-    const r = await fetch(`${API}/api/admin/finance`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const d = await r.json();
-    contentArea.innerHTML = `
-      <div class="card">
-        <h3 style="margin-bottom:20px;">📊 ملخص الأرباح والمدفوعات</h3>
-        <div style="display:grid; gap:12px;">
-          <div class="flex-between"><span>💰 إجمالي العمولات:</span><span style="font-weight:700;">${d.total_platform_fees || 0} ل.س</span></div>
-          <div class="flex-between"><span>🏪 مستحقات المتاجر:</span><span style="font-weight:700;">${d.pending_shop_payouts || 0} ل.س</span></div>
-          <div class="flex-between"><span>🛵 مستحقات السائقين:</span><span style="font-weight:700;">${d.pending_rider_payouts || 0} ل.س</span></div>
+    try {
+      const headers = { 'X-Telegram-Init-Data': tg.initData };
+      const [d, payouts] = await Promise.all([
+        window.requestJson(`${API}/api/admin/finance`, { headers }),
+        window.requestJson(`${API}/api/admin/payouts?status=pending`, { headers })
+      ]);
+      const payoutRows = payouts.map(p => `<div class="card">
+        <div class="flex-between"><b>${p.transaction_type === 'shop_payout' ? '🏪 متجر' : '🛵 سائق'} #${p.order_id}</b><b>${Number(p.amount).toLocaleString('ar')} ل.س</b></div>
+        <div style="color:#607482; margin:6px 0 14px;">${window.escapeHtml(p.payee_name || 'غير محدد')}</div>
+        <button class="btn btn-primary" onclick="markPayoutPaid(${p.id})">تحديد كمصروف</button>
+      </div>`).join('');
+      contentArea.innerHTML = `
+        <div class="card">
+          <h3 style="margin-bottom:20px;">📊 ملخص الأرباح والمدفوعات</h3>
+          <div style="display:grid; gap:12px;">
+            <div class="flex-between"><span>💰 إجمالي العمولات:</span><span style="font-weight:700;">${d.total_platform_fees || 0} ل.س</span></div>
+            <div class="flex-between"><span>🏪 مستحقات المتاجر المعلقة:</span><span style="font-weight:700;">${d.pending_shop_payouts || 0} ل.س</span></div>
+            <div class="flex-between"><span>🛵 مستحقات السائقين المعلقة:</span><span style="font-weight:700;">${d.pending_rider_payouts || 0} ل.س</span></div>
+            <div class="flex-between"><span>✅ إجمالي المصروف:</span><span style="font-weight:700;">${d.paid_payouts || 0} ل.س</span></div>
+          </div>
         </div>
-      </div>
-    `;
+        <h3 style="margin:24px 0 12px;">المستحقات بانتظار الصرف</h3>
+        ${payoutRows || '<p class="empty-state">لا توجد مستحقات معلقة</p>'}
+      `;
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
+  window.markPayoutPaid = id => {
+    tg.showConfirm('تأكيد صرف هذا المستحق؟ لا يمكن التراجع عن العملية.', async ok => {
+      if (!ok) return;
+      try {
+        await window.requestJson(`${API}/api/admin/payouts/${id}/mark-paid`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: '{}'
+        });
+        await loadFinance();
+      } catch (error) { tg.showAlert(error.message); }
+    });
+  };
 
   async function loadCompletedOrders() {
     const r = await fetch(`${API}/api/admin/completed-orders`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
