@@ -30,15 +30,25 @@
   <div class="form-group"><label>المدينة</label><select id="city" required></select></div>
   <div class="form-group"><label>العنوان</label><input id="addr" required></div>
   <div class="form-group"><label>الفئة</label><select id="cat" required></select></div>
-  <div class="form-group"><label>موقع المتجر</label><button type="button" class="btn" onclick="getLocation()" style="margin-top:0;">📍 تحديد الموقع</button><input type="hidden" id="lat"><input type="hidden" id="lng"></div>
+  <div class="form-group"><label>موقع المتجر</label><button type="button" id="locateBtn" class="btn" onclick="getLocation()" style="margin-top:0;">📍 تحديد الموقع</button><p id="locStatus" role="status" aria-live="polite" style="margin-top:8px;color:#607482;font-size:.9rem;">اضغط لتحديد موقعك تلقائياً أو أدخل الإحداثيات يدوياً.</p><div style="display:flex;gap:8px;margin-top:8px;"><input id="lat" type="number" step="any" inputmode="decimal" placeholder="خط العرض" aria-label="خط العرض" style="flex:1;min-width:0;"><input id="lng" type="number" step="any" inputmode="decimal" placeholder="خط الطول" aria-label="خط الطول" style="flex:1;min-width:0;"></div></div>
   <button type="submit" class="btn">تقديم الطلب</button>
 </form></div>
 <script>
 const tg=Telegram.WebApp;tg.ready();tg.BackButton.show();tg.BackButton.onClick(()=>history.back());
 const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
-function getLocation(){ navigator.geolocation.getCurrentPosition(p=>{ document.getElementById('lat').value=p.coords.latitude; document.getElementById('lng').value=p.coords.longitude; tg.showAlert('✅ تم تحديد الموقع'); }); }
-(async function load(){ const [cats,cities]=await Promise.all([fetch(`${API}/api/categories`),fetch(`${API}/api/cities`)]); const c=await cats.json(), ci=await cities.json(); const cs=document.getElementById('cat'), cis=document.getElementById('city'); c.forEach(x=>cs.add(new Option(x.name,x.id))); ci.forEach(x=>cis.add(new Option(x.name,x.id))); })();
-document.getElementById('f').onsubmit=async e=>{ e.preventDefault(); const d={ name:document.getElementById('name').value, shop_name:document.getElementById('shop').value, phone:document.getElementById('phone').value, address:document.getElementById('addr').value, city_id:document.getElementById('city').value, category_id:document.getElementById('cat').value, latitude:document.getElementById('lat').value, longitude:document.getElementById('lng').value }; tg.MainButton.showProgress(); try{ const r=await fetch(`${API}/api/register/shop`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify(d)}); if(!r.ok) throw new Error((await r.json()).error); tg.showAlert('✅ تم تقديم الطلب!'); tg.close(); }catch(e){ tg.MainButton.hideProgress(); tg.showAlert('❌ '+e.message); } };
+function setLocStatus(text){ document.getElementById('locStatus').innerText=text; }
+function getLocation(){
+  const btn=document.getElementById('locateBtn');
+  if(!navigator.geolocation){ setLocStatus('❌ المتصفح لا يدعم تحديد الموقع. أدخل الإحداثيات يدوياً.'); tg.showAlert('المتصفح لا يدعم تحديد الموقع، أدخل الإحداثيات يدوياً'); return; }
+  btn.disabled=true; setLocStatus('⏳ جاري تحديد الموقع...');
+  navigator.geolocation.getCurrentPosition(
+    p=>{ document.getElementById('lat').value=p.coords.latitude.toFixed(6); document.getElementById('lng').value=p.coords.longitude.toFixed(6); btn.disabled=false; setLocStatus('✅ تم تحديد الموقع'); tg.showAlert('✅ تم تحديد الموقع'); },
+    err=>{ btn.disabled=false; const msg=err.code===1?'تم رفض إذن الموقع. اسمح بالوصول للموقع أو أدخله يدوياً.':err.code===3?'انتهت مهلة تحديد الموقع. حاول مجدداً أو أدخله يدوياً.':'تعذر تحديد الموقع. أدخله يدوياً.'; setLocStatus('❌ '+msg); tg.showAlert('❌ '+msg); },
+    {enableHighAccuracy:true, timeout:15000, maximumAge:60000}
+  );
+}
+(async function load(){ try{ const [cats,cities]=await Promise.all([fetch(`${API}/api/categories`),fetch(`${API}/api/cities`)]); const c=await cats.json(), ci=await cities.json(); const cs=document.getElementById('cat'), cis=document.getElementById('city'); c.forEach(x=>cs.add(new Option(x.name,x.id))); ci.forEach(x=>cis.add(new Option(x.name,x.id))); }catch(e){ tg.showAlert('تعذر تحميل الفئات والمدن، حاول لاحقاً'); } })();
+document.getElementById('f').onsubmit=async e=>{ e.preventDefault(); const lat=Number(document.getElementById('lat').value), lng=Number(document.getElementById('lng').value); if(!document.getElementById('lat').value || !document.getElementById('lng').value || !Number.isFinite(lat) || !Number.isFinite(lng)) return tg.showAlert('يرجى تحديد موقع المتجر أو إدخال الإحداثيات'); const d={ name:document.getElementById('name').value, shop_name:document.getElementById('shop').value, phone:document.getElementById('phone').value, address:document.getElementById('addr').value, city_id:document.getElementById('city').value, category_id:document.getElementById('cat').value, latitude:lat, longitude:lng }; tg.MainButton.showProgress(); try{ const r=await fetch(`${API}/api/register/shop`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify(d)}); if(!r.ok) throw new Error((await r.json()).error); tg.showAlert('✅ تم تقديم الطلب!'); tg.close(); }catch(e){ tg.MainButton.hideProgress(); tg.showAlert('❌ '+e.message); } };
 </script>
 </body>
 </html>

@@ -568,6 +568,16 @@ app.post('/api/register/shop', async (req, res) => {
     const tgUser = req.tgUser;
     const { name, shop_name, category_id, phone, address, city_id, latitude, longitude } = req.body;
     if (!shop_name || !shop_name.trim()) return res.status(400).json({ error: 'اسم المتجر مطلوب' });
+    const parseCoord = value => {
+      if (value === '' || value === null || value === undefined) return null;
+      const num = Number(value);
+      return Number.isFinite(num) ? num : NaN;
+    };
+    const shopLat = parseCoord(latitude);
+    const shopLng = parseCoord(longitude);
+    if (Number.isNaN(shopLat) || Number.isNaN(shopLng) || (shopLat !== null && Math.abs(shopLat) > 90) || (shopLng !== null && Math.abs(shopLng) > 180)) {
+      return res.status(400).json({ error: 'إحداثيات الموقع غير صالحة' });
+    }
     await client.query('BEGIN');
     const existingUser = (await client.query('SELECT * FROM users WHERE telegram_id=$1', [tgUser.id.toString()])).rows[0];
     if (existingUser && !['customer', 'shop'].includes(existingUser.role)) {
@@ -588,8 +598,10 @@ app.post('/api/register/shop', async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT(owner_id) DO UPDATE SET
          shop_name=EXCLUDED.shop_name, category_id=EXCLUDED.category_id, phone=EXCLUDED.phone,
-         address=EXCLUDED.address, city_id=EXCLUDED.city_id, latitude=EXCLUDED.latitude, longitude=EXCLUDED.longitude`,
-      [userRes.rows[0].id, shop_name.trim(), category_id || null, phone, address, city_id || null, latitude, longitude]
+         address=EXCLUDED.address, city_id=EXCLUDED.city_id,
+         latitude=COALESCE(EXCLUDED.latitude, shops.latitude),
+         longitude=COALESCE(EXCLUDED.longitude, shops.longitude)`,
+      [userRes.rows[0].id, shop_name.trim(), category_id || null, phone, address, city_id || null, shopLat, shopLng]
     );
     await client.query('COMMIT');
     res.status(201).json({ success: true });
@@ -878,8 +890,9 @@ app.put('/api/shop/location', async (req, res) => {
     const dbUser = await getDbUser(tgUser.id);
     if (dbUser?.role !== 'shop') return res.status(403).json({ error: 'Forbidden' });
     const { latitude, longitude } = req.body;
-    if (!latitude || !longitude) return res.status(400).json({ error: 'الإحداثيات مطلوبة' });
-    await pool.query(`UPDATE shops SET latitude=$1, longitude=$2 WHERE owner_id=$3`, [latitude, longitude, dbUser.id]);
+    const lat = Number(latitude), lng = Number(longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return res.status(400).json({ error: 'الإحداثيات غير صالحة' });
+    await pool.query(`UPDATE shops SET latitude=$1, longitude=$2 WHERE owner_id=$3`, [lat, lng, dbUser.id]);
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
