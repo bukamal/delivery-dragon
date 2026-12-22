@@ -119,17 +119,21 @@ const MINI_APP_URL = process.env.MINI_APP_URL || 'https://delivery-mini-app.manh
 const ADMIN_ID = process.env.ADMIN_ID;
 const PLATFORM_FIXED_FEE = parseFloat(process.env.PLATFORM_FIXED_FEE || '5000');
 const CRON_SECRET = process.env.CRON_SECRET || 'default-secret-change-me';
+const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || null;
 
-const otpAttempts = new Map();
-function checkOtpRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 1000) {
-  const now = Date.now();
-  const entry = otpAttempts.get(key);
-  if (!entry || now - entry.first > windowMs) {
-    otpAttempts.set(key, { count: 1, first: now });
-    return true;
-  }
-  entry.count += 1;
-  return entry.count <= maxAttempts;
+async function checkOtpRateLimit(key, maxAttempts = 5, windowMinutes = 15) {
+  const result = await pool.query(
+    `INSERT INTO otp_attempts (key, attempts, window_start) VALUES ($1, 1, now())
+     ON CONFLICT (key) DO UPDATE SET
+       attempts = CASE WHEN otp_attempts.window_start < now() - make_interval(mins => $2::int) THEN 1 ELSE otp_attempts.attempts + 1 END,
+       window_start = CASE WHEN otp_attempts.window_start < now() - make_interval(mins => $2::int) THEN now() ELSE otp_attempts.window_start END
+     RETURNING attempts <= $3 AS allowed`,
+    [key, windowMinutes, maxAttempts]
+  );
+  return result.rows[0].allowed;
+}
+async function clearOtpAttempts(key) {
+  await pool.query('DELETE FROM otp_attempts WHERE key=$1', [key]);
 }
 
 let botInitialized = false;
@@ -395,14 +399,14 @@ app.post('/api/orders/:orderId/verify-code', requireAuth, async (req, res) => {
     if (!code) return res.status(400).json({ error: 'الكود مطلوب' });
     const dbUser = await getDbUser(req.tgUser.id);
     if (!dbUser) return res.status(401).json({ error: 'User not found' });
-    if (!checkOtpRateLimit(`code:${orderId}`)) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
+    if (!(await checkOtpRateLimit(`code:${orderId}`))) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
     const order = await pool.query(`SELECT confirmation_code, status, customer_id FROM orders WHERE id = $1`, [orderId]);
     if (!order.rows[0]) return res.status(404).json({ error: 'الطلب غير موجود' });
     if (order.rows[0].customer_id !== dbUser.id) return res.status(403).json({ error: 'Forbidden' });
     if (order.rows[0].status !== 'delivering') return res.status(400).json({ error: 'الطلب ليس قيد التوصيل' });
     if (String(order.rows[0].confirmation_code) !== String(code)) return res.status(400).json({ error: 'الكود غير صحيح' });
     await pool.query(`UPDATE orders SET code_verified = true WHERE id = $1`, [orderId]);
-    otpAttempts.delete(`code:${orderId}`);
+    await clearOtpAttempts(`code:${orderId}`);
     res.json({ valid: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -422,6 +426,17 @@ app.get('/api/distance', optionalAuth, async (req, res) => {
 // ========== WEBHOOK ==========
 app.post('/api/webhook', async (req, res) => {
   try {
+    if (TELEGRAM_WEBHOOK_SECRET && req.headers['x-telegram-bot-api-secret-token'] !== TELEGRAM_WEBHOOK_SECRET) {
+      return res.status(401).send('Unauthorized');
+    }
+    const updateId = req.body?.update_id;
+    if (Number.isInteger(updateId)) {
+      const inserted = await pool.query(
+        'INSERT INTO telegram_updates (update_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING update_id',
+        [updateId]
+      );
+      if (!inserted.rowCount) return res.status(200).send('OK');
+    }
     await ensureBotInitialized();
     await bot.handleUpdate(req.body);
     res.status(200).send('OK');
@@ -450,6 +465,8 @@ app.get('/api/cron/cleanup-stuck-orders', async (req, res) => {
     const auth = req.headers['authorization'];
     if (auth !== `Bearer ${CRON_SECRET}`) return res.status(401).json({ error: 'Unauthorized' });
     const result = await pool.query(`SELECT count(*) FROM orders WHERE status = 'ready_for_pickup' AND created_at < NOW() - INTERVAL '30 minutes'`);
+    await pool.query(`DELETE FROM telegram_updates WHERE received_at < NOW() - INTERVAL '7 days'`);
+    await pool.query(`DELETE FROM otp_attempts WHERE window_start < NOW() - INTERVAL '1 day'`);
     res.json({ success: true, updated: 0, awaiting_rider: Number(result.rows[0].count) });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
@@ -711,7 +728,7 @@ app.post('/api/shop/orders/:orderId/verify-pickup', requireAuth, async (req, res
     const { orderId } = req.params;
     const { code } = req.body;
     if (!code) return res.status(400).json({ error: 'الكود مطلوب' });
-    if (!checkOtpRateLimit(`pickup:${orderId}`)) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
+    if (!(await checkOtpRateLimit(`pickup:${orderId}`))) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
     
     const shopCheck = await pool.query(
       `SELECT o.id FROM orders o 
@@ -738,7 +755,7 @@ app.post('/api/shop/orders/:orderId/verify-pickup', requireAuth, async (req, res
     }
     
     await pool.query(`UPDATE orders SET pickup_verified = true WHERE id = $1`, [orderId]);
-    otpAttempts.delete(`pickup:${orderId}`);
+    await clearOtpAttempts(`pickup:${orderId}`);
     
     // إشعار السائق بأنه تم تأكيد الاستلام
     if (o.rider_id) {
