@@ -1,11 +1,46 @@
 window.SHAHIN_API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
 
 window.confirmAction = function (message, callback) {
+  document.getElementById('shahinConfirmModal')?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'shahinConfirmModal';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,30,40,.55);z-index:20000;display:flex;align-items:center;justify-content:center;padding:20px;direction:rtl;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;color:#182c39;border-radius:20px;padding:24px;max-width:380px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25);font-family:Tajawal,system-ui,sans-serif;';
+  const text = document.createElement('p');
+  text.textContent = message;
+  text.style.cssText = 'margin:0 0 20px;font-size:1.05rem;line-height:1.7;';
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;gap:10px;';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.textContent = 'إلغاء';
+  cancel.style.cssText = 'flex:1;min-height:46px;border:1px solid #cbd6de;background:#fff;color:#182c39;border-radius:12px;font-weight:700;font-size:1rem;cursor:pointer;';
+  const ok = document.createElement('button');
+  ok.type = 'button'; ok.textContent = 'تأكيد';
+  ok.style.cssText = 'flex:1;min-height:46px;border:none;background:#b84b17;color:#fff;border-radius:12px;font-weight:700;font-size:1rem;cursor:pointer;';
+  let settled = false;
+  const finish = value => {
+    if (settled) return;
+    settled = true;
+    overlay.remove();
+    callback(value);
+  };
+  ok.onclick = () => finish(true);
+  cancel.onclick = () => finish(false);
+  overlay.onclick = event => { if (event.target === overlay) finish(false); };
+  actions.append(cancel, ok);
+  box.append(text, actions);
+  overlay.append(box);
+  document.body.appendChild(overlay);
+  setTimeout(() => ok.focus(), 0);
+};
+
+window.showAlertMessage = function (message) {
   const webApp = window.Telegram?.WebApp;
-  if (webApp && typeof webApp.showConfirm === 'function') {
-    try { webApp.showConfirm(message, callback); return; } catch {}
+  if (webApp && typeof webApp.showAlert === 'function') {
+    try { webApp.showAlert(String(message)); return; } catch {}
   }
-  callback(window.confirm(message));
+  window.alert(String(message));
 };
 
 window.escapeHtml = function (value) {

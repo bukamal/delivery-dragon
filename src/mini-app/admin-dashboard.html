@@ -535,14 +535,14 @@
         body: JSON.stringify({ user_id: id })
       });
       await loadPending();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   };
   window.rejectPendingUser = id => window.confirmAction('رفض طلب التسجيل وحذفه؟', async ok => {
     if (!ok) return;
     try {
       await window.requestJson(`${API}/api/admin/users/${id}/reject`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
       await loadPending();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   });
 
   async function loadPendingOrders() {
@@ -570,14 +570,14 @@
       try {
         await window.requestJson(`${API}/api/admin/orders/${id}/approve`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
         await loadPendingOrders();
-      } catch (error) { tg.showAlert(error.message); }
+      } catch (error) { window.showAlertMessage(error.message); }
     });
   };
   window.rejectOrder = async (id) => {
     try {
       await window.requestJson(`${API}/api/admin/orders/${id}/reject`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
       await loadPendingOrders();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   };
   // دالة عرض الإيصال - تظهر الصورة في نافذة منبثقة دائمًا مع خيار فتحها في نافذة جديدة
   window.viewScreenshot = async (orderId) => {
@@ -624,13 +624,13 @@
       document.getElementById('openInNewWindow').onclick = () => {
         const win = window.open(blobUrl, '_blank');
         if (!win || win.closed) {
-          tg.showAlert('تعذر فتح نافذة جديدة. قد يكون المتصفح يمنع النوافذ المنبثقة.');
+          window.showAlertMessage('تعذر فتح نافذة جديدة. قد يكون المتصفح يمنع النوافذ المنبثقة.');
         }
       };
 
     } catch (error) {
       loadingModal.remove();
-      tg.showAlert(`❌ ${error.message}`);
+      window.showAlertMessage(`❌ ${error.message}`);
     }
   };
 
@@ -667,20 +667,20 @@
         body: JSON.stringify({ is_approved: approved })
       });
       await refreshCurrentAdminPage();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   };
   window.toggleShopOpen = async (shopId) => {
     try {
       await window.requestJson(`${API}/api/admin/shops/${shopId}/toggle-open`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
       await refreshCurrentAdminPage();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   };
   window.deleteShop = id => window.confirmAction('⚠️ حذف المتجر نهائياً؟', async ok => {
     if (!ok) return;
     try {
       await window.requestJson(`${API}/api/admin/shops/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
       await loadShops();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   });
 
   async function loadRiders() {
@@ -711,20 +711,21 @@
     try {
       await window.requestJson(`${API}/api/admin/riders/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
       await loadRiders();
-    } catch (error) { tg.showAlert(error.message); }
+    } catch (error) { window.showAlertMessage(error.message); }
   });
 
   async function loadCities() {
-    const r = await fetch(`${API}/api/admin/cities`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const cities = await r.json();
-    window.citiesList = cities;
-    let h = '<button class="btn" onclick="openCityModal()" style="margin-bottom:16px;">➕ إضافة مدينة</button><div class="shop-grid">';
-    cities.forEach(c => {
-      h += `<div class="card flex-between"><div><b>${window.escapeHtml(c.name)}</b> ${c.is_active ? '✅' : '❌'}</div><div><button class="btn btn-outline" style="margin-left:8px;" onclick="editCity(${Number(c.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteCity(${Number(c.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
-    });
-    h += cities.length ? '' : '<p class="empty-state">لا توجد مدن</p></div>';
-    contentArea.innerHTML = h;
-    refreshIcons();
+    try {
+      const cities = await window.requestJson(`${API}/api/admin/cities`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      window.citiesList = cities;
+      let h = '<button class="btn" onclick="openCityModal()" style="margin-bottom:16px;">➕ إضافة مدينة</button><div class="shop-grid">';
+      cities.forEach(c => {
+        h += `<div class="card flex-between"><div><b>${window.escapeHtml(c.name)}</b> ${c.is_active ? '✅' : '❌'}</div><div><button class="btn btn-outline" style="margin-left:8px;" onclick="editCity(${Number(c.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteCity(${Number(c.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
+      });
+      h += cities.length ? '' : '<p class="empty-state">لا توجد مدن</p></div>';
+      contentArea.innerHTML = h;
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.openCityModal = (id = null, name = '', active = true) => {
     document.getElementById('cityModalTitle').innerText = id ? 'تعديل مدينة' : 'إضافة مدينة';
@@ -739,41 +740,46 @@
     const id = document.getElementById('cityIdInput').value;
     const name = document.getElementById('cityNameInput').value.trim();
     const is_active = document.getElementById('cityActiveCheckbox').checked;
-    if (!name) return tg.showAlert('اسم المدينة مطلوب');
+    if (!name) return window.showAlertMessage('اسم المدينة مطلوب');
     const url = id ? `${API}/api/admin/cities/${id}` : `${API}/api/admin/cities`;
     const method = id ? 'PUT' : 'POST';
-    await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
-      body: JSON.stringify({ name, is_active })
-    });
-    closeCityModal();
-    loadCities();
+    try {
+      await window.requestJson(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ name, is_active })
+      });
+      closeCityModal();
+      await loadCities();
+    } catch (error) { window.showAlertMessage(error.message); }
   };
   window.deleteCity = async (id) => {
     window.confirmAction('حذف المدينة؟', async (ok) => {
       if (!ok) return;
-      await fetch(`${API}/api/admin/cities/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
-      loadCities();
+      try {
+        await window.requestJson(`${API}/api/admin/cities/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
+        await loadCities();
+      } catch (error) { window.showAlertMessage(error.message); }
     });
   };
 
   async function loadZones() {
-    const [zRes, cRes] = await Promise.all([
-      fetch(`${API}/api/admin/zones`, { headers: { 'X-Telegram-Init-Data': tg.initData } }),
-      fetch(`${API}/api/admin/cities`, { headers: { 'X-Telegram-Init-Data': tg.initData } })
-    ]);
-    const zones = await zRes.json();
-    const cities = await cRes.json();
-    window.citiesList = cities;
-    window.zonesList = zones;
-    let h = '<button class="btn" onclick="openZoneModal()" style="margin-bottom:16px;">➕ إضافة منطقة</button><div class="shop-grid">';
-    zones.forEach(z => {
-      h += `<div class="card"><b>${window.escapeHtml(z.city_name)}</b> - ${window.escapeHtml(z.zone_name)}<br>💰 ${window.escapeHtml(z.base_fee)} ل.س ${z.is_active ? '✅' : '❌'}<div style="margin-top:12px;"><button class="btn btn-outline" onclick="editZone(${Number(z.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteZone(${Number(z.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
-    });
-    h += zones.length ? '' : '<p class="empty-state">لا توجد مناطق</p></div>';
-    contentArea.innerHTML = h;
-    refreshIcons();
+    try {
+      const headers = { 'X-Telegram-Init-Data': tg.initData };
+      const [zones, cities] = await Promise.all([
+        window.requestJson(`${API}/api/admin/zones`, { headers }),
+        window.requestJson(`${API}/api/admin/cities`, { headers })
+      ]);
+      window.citiesList = cities;
+      window.zonesList = zones;
+      let h = '<button class="btn" onclick="openZoneModal()" style="margin-bottom:16px;">➕ إضافة منطقة</button><div class="shop-grid">';
+      zones.forEach(z => {
+        h += `<div class="card"><b>${window.escapeHtml(z.city_name)}</b> - ${window.escapeHtml(z.zone_name)}<br>💰 ${window.escapeHtml(z.base_fee)} ل.س ${z.is_active ? '✅' : '❌'}<div style="margin-top:12px;"><button class="btn btn-outline" onclick="editZone(${Number(z.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteZone(${Number(z.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
+      });
+      h += zones.length ? '' : '<p class="empty-state">لا توجد مناطق</p></div>';
+      contentArea.innerHTML = h;
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.openZoneModal = (id = null, city_id = '', name = '', fee = '', active = true) => {
     const sel = document.getElementById('zoneCitySelect');
@@ -793,22 +799,26 @@
     const zone_name = document.getElementById('zoneNameInput').value.trim();
     const base_fee = parseFloat(document.getElementById('zoneFeeInput').value);
     const is_active = document.getElementById('zoneActiveCheckbox').checked;
-    if (!city_id || !zone_name || isNaN(base_fee)) return tg.showAlert('جميع الحقول مطلوبة');
+    if (!city_id || !zone_name || isNaN(base_fee)) return window.showAlertMessage('جميع الحقول مطلوبة');
     const url = id ? `${API}/api/admin/zones/${id}` : `${API}/api/admin/zones`;
     const method = id ? 'PUT' : 'POST';
-    await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
-      body: JSON.stringify({ city_id, zone_name, base_fee, is_active })
-    });
-    closeZoneModal();
-    loadZones();
+    try {
+      await window.requestJson(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ city_id, zone_name, base_fee, is_active })
+      });
+      closeZoneModal();
+      await loadZones();
+    } catch (error) { window.showAlertMessage(error.message); }
   };
   window.deleteZone = async (id) => {
-    window.confirmAction('حذف المنطقة؟', async (ok) => {
+    window.confirmAction('حذف المنطقة؟', async ok => {
       if (!ok) return;
-      await fetch(`${API}/api/admin/zones/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
-      loadZones();
+      try {
+        await window.requestJson(`${API}/api/admin/zones/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
+        await loadZones();
+      } catch (error) { window.showAlertMessage(error.message); }
     });
   };
 
@@ -883,7 +893,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: '{}'
         });
         await loadRefunds();
-      } catch (error) { tg.showAlert(error.message); }
+      } catch (error) { window.showAlertMessage(error.message); }
     });
   };
   window.markRefundPaid = id => {
@@ -894,7 +904,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: '{}'
         });
         await loadRefunds();
-      } catch (error) { tg.showAlert(error.message); }
+      } catch (error) { window.showAlertMessage(error.message); }
     });
   };
 
@@ -933,7 +943,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: '{}'
         });
         await loadFinance();
-      } catch (error) { tg.showAlert(error.message); }
+      } catch (error) { window.showAlertMessage(error.message); }
     });
   };
 

@@ -47,7 +47,11 @@ app.use(cors({
   credentials: true
 }));
 app.use(express.json({ limit: '20mb' }));
-app.use('/mini-app', express.static(new URL('./mini-app', import.meta.url).pathname));
+app.use('/mini-app', express.static(new URL('./mini-app', import.meta.url).pathname, {
+  etag: false,
+  lastModified: false,
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-store, max-age=0'); }
+}));
 
 const SHAM_CASH_NAME = process.env.SHAM_CASH_NAME || null;
 const SHAM_CASH_WALLET = process.env.SHAM_CASH_WALLET || null;
