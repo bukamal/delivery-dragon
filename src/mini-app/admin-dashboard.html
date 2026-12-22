@@ -379,6 +379,7 @@
       <a href="#" class="sidebar-link" data-page="cities"><i data-lucide="map-pin"></i> المدن</a>
       <a href="#" class="sidebar-link" data-page="zones"><i data-lucide="layers"></i> المناطق</a>
       <a href="#" class="sidebar-link" data-page="finance"><i data-lucide="dollar-sign"></i><span>المالية</span></a>
+      <a href="#" class="sidebar-link" data-page="refunds"><i data-lucide="rotate-ccw"></i><span>الاسترداد</span></a>
       <a href="#" class="sidebar-link" data-page="pricing"><i data-lucide="sliders-horizontal"></i><span>تسعير التوصيل</span></a>
       <a href="#" class="sidebar-link" data-page="reports"><i data-lucide="bar-chart"></i><span>التقارير</span></a>
       <a href="#" class="sidebar-link" data-page="ratings"><i data-lucide="star"></i><span>التقييمات</span></a>
@@ -467,6 +468,7 @@
       case 'cities': await loadCities(); break;
       case 'zones': await loadZones(); break;
       case 'finance': await loadFinance(); break;
+      case 'refunds': await loadRefunds(); break;
       case 'pricing': await loadPricing(); break;
       case 'reports': await loadCompletedOrders(); break;
       case 'ratings': await loadRatings(); break;
@@ -792,6 +794,58 @@
       finally { button.disabled = false; }
     };
   }
+
+  async function loadRefunds() {
+    try {
+      const headers = { 'X-Telegram-Init-Data': tg.initData };
+      const [orders, pending, paid] = await Promise.all([
+        window.requestJson(`${API}/api/admin/refunds/orders`, { headers }),
+        window.requestJson(`${API}/api/admin/refunds?status=pending`, { headers }),
+        window.requestJson(`${API}/api/admin/refunds?status=paid`, { headers })
+      ]);
+      const orderRows = orders.map(o => `<div class="card">
+        <div class="flex-between"><b>#${Number(o.id)} — ${window.escapeHtml(o.customer_name)}</b><b>${Number(o.total_price).toLocaleString('ar')} ل.س</b></div>
+        <div style="color:#607482; margin:6px 0;">🏪 ${window.escapeHtml(o.shop_name)} • الحالة: ${window.escapeHtml(o.status)}</div>
+        <div>📍 ${window.escapeHtml(o.address || '')}</div>
+        <button class="btn btn-danger" style="margin-top:12px;" onclick="requestRefund(${Number(o.id)})">↩️ استرداد وإلغاء الطلب</button>
+      </div>`).join('');
+      const pendingRows = pending.map(r => `<div class="card">
+        <div class="flex-between"><b>طلب #${Number(r.order_id)} — ${window.escapeHtml(r.customer_name)}</b><b>${Number(r.amount).toLocaleString('ar')} ل.س</b></div>
+        <div style="color:#607482; margin:6px 0;">📞 ${window.escapeHtml(r.customer_phone || 'غير محدد')} ${r.cancel_reason ? '• ' + window.escapeHtml(r.cancel_reason) : ''}</div>
+        <button class="btn btn-primary" onclick="markRefundPaid(${Number(r.id)})">تأكيد صرف الاسترداد</button>
+      </div>`).join('');
+      const paidRows = paid.map(r => `<div class="card">
+        <div class="flex-between"><b>طلب #${Number(r.order_id)} — ${window.escapeHtml(r.customer_name)}</b><b>${Number(r.amount).toLocaleString('ar')} ل.س</b></div>
+        <div style="color:#607482;">✅ مصروف في ${r.paid_at ? new Date(r.paid_at).toLocaleString('ar-SY') : ''}</div>
+      </div>`).join('');
+      contentArea.innerHTML = `<section class="pricing-intro"><span class="eyebrow">حماية العميل</span><h2>الاسترداد بوضوح</h2><p>استرداد كامل المبلغ للطلبات المدفوعة قبل استلام السائق لها، ثم تأكيد الصرف بعد تحويل المبلغ فعلياً.</p></section>
+        <h3>طلبات قابلة للاسترداد</h3>${orderRows || '<p class="empty-state">لا توجد طلبات مدفوعة قابلة للاسترداد</p>'}
+        <h3 style="margin-top:24px;">استردادات بانتظار الصرف</h3>${pendingRows || '<p class="empty-state">لا توجد استردادات معلقة</p>'}
+        <h3 style="margin-top:24px;">سجل الاستردادات المصروفة</h3>${paidRows || '<p class="empty-state">لا يوجد سجل مصروف</p>'}`;
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
+  }
+  window.requestRefund = id => {
+    tg.showConfirm('تأكيد إلغاء الطلب واسترداد كامل المبلغ للعميل؟', async ok => {
+      if (!ok) return;
+      try {
+        await window.requestJson(`${API}/api/admin/orders/${id}/refund`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: '{}'
+        });
+        await loadRefunds();
+      } catch (error) { tg.showAlert(error.message); }
+    });
+  };
+  window.markRefundPaid = id => {
+    tg.showConfirm('تأكيد صرف مبلغ الاسترداد للعميل؟ لا يمكن التراجع.', async ok => {
+      if (!ok) return;
+      try {
+        await window.requestJson(`${API}/api/admin/refunds/${id}/mark-paid`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: '{}'
+        });
+        await loadRefunds();
+      } catch (error) { tg.showAlert(error.message); }
+    });
+  };
 
   async function loadFinance() {
     try {

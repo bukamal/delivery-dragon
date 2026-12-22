@@ -120,6 +120,7 @@ const ADMIN_ID = process.env.ADMIN_ID;
 const PLATFORM_FIXED_FEE = parseFloat(process.env.PLATFORM_FIXED_FEE || '5000');
 const CRON_SECRET = process.env.CRON_SECRET || 'default-secret-change-me';
 const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || null;
+const REFUNDABLE_STATUSES = ['paid', 'preparing', 'ready_for_pickup'];
 
 async function checkOtpRateLimit(key, maxAttempts = 5, windowMinutes = 15) {
   const result = await pool.query(
@@ -171,7 +172,7 @@ async function notifyCustomer(orderId, status) {
   try {
     const order = await pool.query(`SELECT o.*, u.chat_id as customer_chat_id FROM orders o JOIN users u ON o.customer_id=u.id WHERE o.id=$1`,[orderId]);
     if (order.rows[0]?.customer_chat_id) {
-      const messages = { paid:'💰 تم تأكيد الدفع! جاري تجهيز طلبك.', preparing:'👨‍🍳 المطعم بدأ بتحضير طلبك!', ready_for_pickup:'📦 طلبك جاهز! جاري البحث عن سائق...', delivering:'🛵 السائق في الطريق إليك!', completed:'✅ تم توصيل طلبك. شكراً لثقتك!', rejected:'❌ تم رفض طلبك. يرجى التواصل مع الدعم.' };
+      const messages = { paid:'💰 تم تأكيد الدفع! جاري تجهيز طلبك.', preparing:'👨‍🍳 المطعم بدأ بتحضير طلبك!', ready_for_pickup:'📦 طلبك جاهز! جاري البحث عن سائق...', delivering:'🛵 السائق في الطريق إليك!', completed:'✅ تم توصيل طلبك. شكراً لثقتك!', rejected:'❌ تم رفض طلبك. يرجى التواصل مع الدعم.', refunded:'↩️ تم إلغاء الطلب وسيتم استرداد المبلغ. يرجى التواصل مع الدعم عند الحاجة.' };
       await bot.api.sendMessage(order.rows[0].customer_chat_id, `📢 *تحديث الطلب #${orderId}*\n\n${messages[status]||status}`,{parse_mode:'Markdown'});
     }
   } catch(e){ console.error('Notify customer error:',e); }
@@ -487,6 +488,18 @@ app.get('/api/cron/cleanup-stuck-orders', async (req, res) => {
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
 
+app.post('/api/cron/apply-refund-migration', async (req, res) => {
+  try {
+    if (req.headers['authorization'] !== `Bearer ${CRON_SECRET}`) return res.status(401).json({ error: 'Unauthorized' });
+    await pool.query(`ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_status_check`);
+    await pool.query(`ALTER TABLE public.orders ADD CONSTRAINT orders_status_check CHECK (status IN ('verifying','pending','paid','preparing','ready_for_pickup','delivering','completed','rejected','refunded'))`);
+    await pool.query(`ALTER TABLE public.financial_transactions DROP CONSTRAINT IF EXISTS financial_transactions_transaction_type_check`);
+    await pool.query(`ALTER TABLE public.financial_transactions ADD CONSTRAINT financial_transactions_transaction_type_check CHECK (transaction_type IN ('shop_payout','rider_payout','platform_fee','refund'))`);
+    const constraints = await pool.query(`SELECT conname, pg_get_constraintdef(oid) as def FROM pg_constraint WHERE conrelid IN ('orders'::regclass,'financial_transactions'::regclass) AND contype='c'`);
+    res.json({ success: true, constraints: constraints.rows });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -731,7 +744,7 @@ app.get('/api/shop/orders', async (req, res) => {
     const shopId = shop.rows[0].id;
     const { archived } = req.query;
     let statusCondition = archived === 'true'
-      ? `o.status IN ('completed', 'rejected')`
+      ? `o.status IN ('completed', 'rejected', 'refunded')`
       : `o.status IN ('paid', 'preparing', 'ready_for_pickup', 'delivering')`;
     const orders = await pool.query(
       `SELECT o.id, o.customer_id, o.shop_id, o.zone_id, o.rider_id, o.status, o.items, o.subtotal,
@@ -1173,6 +1186,84 @@ app.get('/api/admin/payouts', async (req, res) => {
       [status]
     );
     res.json(rows.rows);
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.get('/api/admin/refunds/orders', async (req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT o.id, o.status, o.subtotal, o.delivery_fee, o.total_price, o.address, o.created_at,
+              u.name as customer_name, u.phone as customer_phone, s.shop_name
+       FROM orders o JOIN users u ON u.id = o.customer_id JOIN shops s ON s.id = o.shop_id
+       WHERE o.status = ANY($1::text[])
+       ORDER BY o.created_at DESC LIMIT 100`,
+      [REFUNDABLE_STATUSES]
+    );
+    res.json(rows.rows);
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.get('/api/admin/refunds', async (req, res) => {
+  try {
+    const status = req.query.status === 'paid' ? 'paid' : 'pending';
+    const rows = await pool.query(
+      `SELECT ft.id, ft.order_id, ft.amount, ft.status, ft.paid_at, ft.payout_reference, ft.created_at,
+              o.cancel_reason, o.total_price, u.name as customer_name, u.phone as customer_phone, s.shop_name
+       FROM financial_transactions ft
+       JOIN orders o ON o.id = ft.order_id
+       JOIN users u ON u.id = o.customer_id
+       JOIN shops s ON s.id = o.shop_id
+       WHERE ft.transaction_type = 'refund' AND ft.status = $1
+       ORDER BY ft.created_at DESC LIMIT 100`,
+      [status]
+    );
+    res.json(rows.rows);
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.post('/api/admin/orders/:orderId/refund', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : null;
+    await client.query('BEGIN');
+    const orderRes = await client.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [req.params.orderId]);
+    const order = orderRes.rows[0];
+    if (!order) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'الطلب غير موجود' }); }
+    if (!REFUNDABLE_STATUSES.includes(order.status)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'لا يمكن استرداد الطلب في حالته الحالية' });
+    }
+    await client.query(
+      `UPDATE orders SET status='refunded', cancel_reason=$1 WHERE id=$2 AND status = ANY($3::text[])`,
+      [reason, order.id, REFUNDABLE_STATUSES]
+    );
+    const refund = await client.query(
+      `INSERT INTO financial_transactions (order_id, transaction_type, amount, status)
+       VALUES ($1, 'refund', $2, 'pending') RETURNING id`,
+      [order.id, order.total_price]
+    );
+    await client.query('COMMIT');
+    await logOrderEvent(order.id, 'refund_requested', req.dbUser.id, {
+      amount: Number(order.total_price), reason: reason || null, transaction_id: refund.rows[0].id
+    });
+    await notifyCustomer(order.id, 'refunded');
+    res.json({ success: true, refund_id: refund.rows[0].id });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(500).json({ error: error.message });
+  } finally { client.release(); }
+});
+app.post('/api/admin/refunds/:transactionId/mark-paid', async (req, res) => {
+  try {
+    const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim().slice(0, 200) : null;
+    const updated = await pool.query(
+      `UPDATE financial_transactions SET status='paid', paid_at=now(), payout_reference=$1
+       WHERE id=$2 AND transaction_type='refund' AND status='pending'
+       RETURNING order_id, amount`,
+      [reference || null, req.params.transactionId]
+    );
+    if (!updated.rowCount) return res.status(409).json({ error: 'الاسترداد غير موجود أو تم صرفه مسبقاً' });
+    await logOrderEvent(updated.rows[0].order_id, 'refund_paid', req.dbUser.id, {
+      transaction_id: Number(req.params.transactionId), amount: updated.rows[0].amount, reference: reference || null
+    });
+    res.json({ success: true });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
 app.post('/api/admin/payouts/:transactionId/mark-paid', async (req, res) => {

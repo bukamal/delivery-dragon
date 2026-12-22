@@ -59,7 +59,7 @@
   }
   function renderOrders() {
     let filtered = allOrders;
-    if (currentFilter === 'active') filtered = allOrders.filter(o => !['completed','rejected'].includes(o.status));
+    if (currentFilter === 'active') filtered = allOrders.filter(o => !['completed','rejected','refunded'].includes(o.status));
     else if (currentFilter === 'completed') filtered = allOrders.filter(o => o.status === 'completed');
     const html = filtered.map(o => {
       const items = window.parseOrderItems(o.items);
