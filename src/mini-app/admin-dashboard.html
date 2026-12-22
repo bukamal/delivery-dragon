@@ -438,6 +438,13 @@
   function refreshIcons() {
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
+  function refreshCurrentAdminPage() {
+    const page = document.querySelector('.sidebar-link.active')?.dataset.page;
+    if (page === 'shops') return loadShops();
+    if (page === 'riders') return loadRiders();
+    if (page === 'pending') return loadPending();
+    return loadDashboard();
+  }
 
   toggleBtn.onclick = () => {
     sidebar.classList.toggle('open');
@@ -510,23 +517,33 @@
   }
 
   async function loadPending() {
-    const r = await fetch(`${API}/api/admin/pending`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const u = await r.json();
-    let html = '<div class="shop-grid">';
-    u.forEach(x => {
-      html += `<div class="card"><div style="font-weight:700; margin-bottom:8px;">${window.escapeHtml(x.name)} (${window.escapeHtml(x.role)})</div><div>📞 ${window.escapeHtml(x.phone || '')}</div><button class="btn" style="margin-top:16px;" onclick="approve(${Number(x.id)})">✅ موافقة</button></div>`;
-    });
-    html += u.length ? '' : '<p class="empty-state">لا توجد طلبات تسجيل معلقة</p></div>';
-    contentArea.innerHTML = html;
+    try {
+      const u = await window.requestJson(`${API}/api/admin/pending`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      let html = '<div class="shop-grid">';
+      u.forEach(x => {
+        html += `<div class="card"><div style="font-weight:700; margin-bottom:8px;">${window.escapeHtml(x.name)} (${window.escapeHtml(x.role === 'shop' ? 'متجر' : 'سائق')})</div><div>📞 ${window.escapeHtml(x.phone || '')}</div><div class="flex" style="gap:8px;margin-top:16px;flex-wrap:wrap;"><button class="btn btn-primary" onclick="approve(${Number(x.id)})">✅ موافقة</button><button class="btn btn-danger" onclick="rejectPendingUser(${Number(x.id)})">❌ رفض وحذف</button></div></div>`;
+      });
+      html += u.length ? '' : '<p class="empty-state">لا توجد طلبات تسجيل معلقة</p></div>';
+      contentArea.innerHTML = html;
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.approve = async (id) => {
-    await fetch(`${API}/api/admin/approve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
-      body: JSON.stringify({ user_id: id })
-    });
-    loadPending();
+    try {
+      await window.requestJson(`${API}/api/admin/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ user_id: id })
+      });
+      await loadPending();
+    } catch (error) { tg.showAlert(error.message); }
   };
+  window.rejectPendingUser = id => window.confirmAction('رفض طلب التسجيل وحذفه؟', async ok => {
+    if (!ok) return;
+    try {
+      await window.requestJson(`${API}/api/admin/users/${id}/reject`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
+      await loadPending();
+    } catch (error) { tg.showAlert(error.message); }
+  });
 
   async function loadPendingOrders() {
     const r = await fetch(`${API}/api/admin/orders/pending`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
@@ -548,7 +565,7 @@
     contentArea.innerHTML = html;
   }
   window.approveOrder = async (id) => {
-    tg.showConfirm('هل تحققت من وصول المبلغ إلى المحفظة؟ صورة الإيصال وحدها لا تؤكد التحويل.', async confirmed => {
+    window.confirmAction('هل تحققت من وصول المبلغ إلى المحفظة؟ صورة الإيصال وحدها لا تؤكد التحويل.', async confirmed => {
       if (!confirmed) return;
       try {
         await window.requestJson(`${API}/api/admin/orders/${id}/approve`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
@@ -618,50 +635,84 @@
   };
 
   async function loadShops() {
-    const r = await fetch(`${API}/api/admin/shops`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const s = await r.json();
-    let h = '<input type="text" placeholder="🔍 بحث عن متجر..." id="shopSearch" class="search-input"><div class="shop-grid">';
-    s.forEach(x => {
-      h += `<div class="card shop-item"><div class="flex-between"><div class="flex"><span style="font-size:44px;">🏪</span><div><b>${window.escapeHtml(x.shop_name)}</b><br>👤 ${window.escapeHtml(x.owner_name)}<br>📍 ${window.escapeHtml(x.city_name || '')}<br><span class="badge ${x.is_open ? 'badge-success' : 'badge-warning'}">${x.is_open ? 'مفتوح' : 'مغلق'}</span></div></div><button class="btn btn-danger" onclick="deleteShop(${Number(x.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
-    });
-    h += s.length ? '' : '<p class="empty-state">لا توجد متاجر</p></div>';
-    contentArea.innerHTML = h;
-    document.getElementById('shopSearch')?.addEventListener('input', e => {
-      const term = e.target.value.toLowerCase();
-      document.querySelectorAll('.shop-item').forEach(el => el.style.display = el.innerText.toLowerCase().includes(term) ? 'block' : 'none');
-    });
-    refreshIcons();
+    try {
+      const s = await window.requestJson(`${API}/api/admin/shops`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      let h = '<input type="text" placeholder="🔍 بحث عن متجر..." id="shopSearch" class="search-input"><div class="shop-grid">';
+      s.forEach(x => {
+        const approved = x.owner_approved === true;
+        h += `<div class="card shop-item">
+          <div class="flex" style="gap:12px;align-items:flex-start;"><span style="font-size:40px;">🏪</span><div style="flex:1"><b>${window.escapeHtml(x.shop_name)}</b><br>👤 ${window.escapeHtml(x.owner_name)} • 📞 ${window.escapeHtml(x.owner_phone || '')}<br>📍 ${window.escapeHtml(x.city_name || '')}<br>
+          <span class="badge ${x.is_open ? 'badge-success' : 'badge-warning'}">${x.is_open ? 'مفتوح' : 'مغلق'}</span>
+          <span class="badge ${approved ? 'badge-success' : 'badge-warning'}">${approved ? 'معتمد' : 'بانتظار الموافقة'}</span></div></div>
+          <div class="flex" style="gap:8px;margin-top:12px;flex-wrap:wrap;">
+            ${approved ? `<button class="btn btn-outline" onclick="setUserApproval(${Number(x.owner_id)},false)">⏸ تعليق</button>` : `<button class="btn btn-primary" onclick="setUserApproval(${Number(x.owner_id)},true)">✅ موافقة</button>`}
+            <button class="btn btn-outline" onclick="toggleShopOpen(${Number(x.id)})">${x.is_open ? '🔒 إغلاق' : '🔓 فتح'}</button>
+            <button class="btn btn-danger" onclick="deleteShop(${Number(x.id)})"><i data-lucide="trash-2"></i> حذف</button>
+          </div>
+        </div>`;
+      });
+      h += s.length ? '' : '<p class="empty-state">لا توجد متاجر</p></div>';
+      contentArea.innerHTML = h;
+      document.getElementById('shopSearch')?.addEventListener('input', e => {
+        const term = e.target.value.toLowerCase();
+        document.querySelectorAll('.shop-item').forEach(el => el.style.display = el.innerText.toLowerCase().includes(term) ? 'block' : 'none');
+      });
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
-  window.deleteShop = async (id) => {
-    tg.showConfirm('⚠️ حذف المتجر نهائياً؟', async (ok) => {
-      if (!ok) return;
-      await fetch(`${API}/api/admin/shops/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
-      loadShops();
-    });
+  window.setUserApproval = async (userId, approved) => {
+    try {
+      await window.requestJson(`${API}/api/admin/users/${userId}/set-approval`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ is_approved: approved })
+      });
+      await refreshCurrentAdminPage();
+    } catch (error) { tg.showAlert(error.message); }
   };
+  window.toggleShopOpen = async (shopId) => {
+    try {
+      await window.requestJson(`${API}/api/admin/shops/${shopId}/toggle-open`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
+      await refreshCurrentAdminPage();
+    } catch (error) { tg.showAlert(error.message); }
+  };
+  window.deleteShop = id => window.confirmAction('⚠️ حذف المتجر نهائياً؟', async ok => {
+    if (!ok) return;
+    try {
+      await window.requestJson(`${API}/api/admin/shops/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
+      await loadShops();
+    } catch (error) { tg.showAlert(error.message); }
+  });
 
   async function loadRiders() {
-    const r = await fetch(`${API}/api/admin/riders`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const d = await r.json();
-    let h = '<input type="text" placeholder="🔍 بحث عن سائق..." id="riderSearch" class="search-input"><div class="shop-grid">';
-    d.forEach(x => {
-      h += `<div class="card rider-item"><div class="flex-between"><div class="flex"><span style="font-size:44px;">🛵</span><div><b>${window.escapeHtml(x.name)}</b><br>📞 ${window.escapeHtml(x.phone || '')}<br>🚲 ${window.escapeHtml(x.vehicle_type || '')} ${window.escapeHtml(x.vehicle_number || '')}<br><span class="badge ${x.is_approved ? 'badge-success' : 'badge-warning'}">${x.is_approved ? 'مفعل' : 'غير مفعل'}</span></div></div><button class="btn btn-danger" onclick="deleteRider(${Number(x.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
-    });
-    h += d.length ? '' : '<p class="empty-state">لا يوجد سائقين</p></div>';
-    contentArea.innerHTML = h;
-    document.getElementById('riderSearch')?.addEventListener('input', e => {
-      const term = e.target.value.toLowerCase();
-      document.querySelectorAll('.rider-item').forEach(el => el.style.display = el.innerText.toLowerCase().includes(term) ? 'block' : 'none');
-    });
-    refreshIcons();
+    try {
+      const d = await window.requestJson(`${API}/api/admin/riders`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      let h = '<input type="text" placeholder="🔍 بحث عن سائق..." id="riderSearch" class="search-input"><div class="shop-grid">';
+      d.forEach(x => {
+        h += `<div class="card rider-item">
+          <div class="flex" style="gap:12px;align-items:flex-start;"><span style="font-size:40px;">🛵</span><div style="flex:1"><b>${window.escapeHtml(x.name)}</b><br>📞 ${window.escapeHtml(x.phone || '')}<br>🚲 ${window.escapeHtml(x.vehicle_type || '')} ${window.escapeHtml(x.vehicle_number || '')}<br>
+          <span class="badge ${x.is_approved ? 'badge-success' : 'badge-warning'}">${x.is_approved ? 'مفعل' : 'غير مفعل'}</span></div></div>
+          <div class="flex" style="gap:8px;margin-top:12px;flex-wrap:wrap;">
+            ${x.is_approved ? `<button class="btn btn-outline" onclick="setUserApproval(${Number(x.id)},false)">⏸ تعليق</button>` : `<button class="btn btn-primary" onclick="setUserApproval(${Number(x.id)},true)">✅ موافقة</button>`}
+            <button class="btn btn-danger" onclick="deleteRider(${Number(x.id)})"><i data-lucide="trash-2"></i> حذف</button>
+          </div>
+        </div>`;
+      });
+      h += d.length ? '' : '<p class="empty-state">لا يوجد سائقين</p></div>';
+      contentArea.innerHTML = h;
+      document.getElementById('riderSearch')?.addEventListener('input', e => {
+        const term = e.target.value.toLowerCase();
+        document.querySelectorAll('.rider-item').forEach(el => el.style.display = el.innerText.toLowerCase().includes(term) ? 'block' : 'none');
+      });
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
-  window.deleteRider = async (id) => {
-    tg.showConfirm('⚠️ حذف السائق؟', async (ok) => {
-      if (!ok) return;
-      await fetch(`${API}/api/admin/riders/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
-      loadRiders();
-    });
-  };
+  window.deleteRider = id => window.confirmAction('⚠️ حذف السائق؟', async ok => {
+    if (!ok) return;
+    try {
+      await window.requestJson(`${API}/api/admin/riders/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
+      await loadRiders();
+    } catch (error) { tg.showAlert(error.message); }
+  });
 
   async function loadCities() {
     const r = await fetch(`${API}/api/admin/cities`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
@@ -700,7 +751,7 @@
     loadCities();
   };
   window.deleteCity = async (id) => {
-    tg.showConfirm('حذف المدينة؟', async (ok) => {
+    window.confirmAction('حذف المدينة؟', async (ok) => {
       if (!ok) return;
       await fetch(`${API}/api/admin/cities/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
       loadCities();
@@ -754,7 +805,7 @@
     loadZones();
   };
   window.deleteZone = async (id) => {
-    tg.showConfirm('حذف المنطقة؟', async (ok) => {
+    window.confirmAction('حذف المنطقة؟', async (ok) => {
       if (!ok) return;
       await fetch(`${API}/api/admin/zones/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
       loadZones();
@@ -825,7 +876,7 @@
     } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.requestRefund = id => {
-    tg.showConfirm('تأكيد إلغاء الطلب واسترداد كامل المبلغ للعميل؟', async ok => {
+    window.confirmAction('تأكيد إلغاء الطلب واسترداد كامل المبلغ للعميل؟', async ok => {
       if (!ok) return;
       try {
         await window.requestJson(`${API}/api/admin/orders/${id}/refund`, {
@@ -836,7 +887,7 @@
     });
   };
   window.markRefundPaid = id => {
-    tg.showConfirm('تأكيد صرف مبلغ الاسترداد للعميل؟ لا يمكن التراجع.', async ok => {
+    window.confirmAction('تأكيد صرف مبلغ الاسترداد للعميل؟ لا يمكن التراجع.', async ok => {
       if (!ok) return;
       try {
         await window.requestJson(`${API}/api/admin/refunds/${id}/mark-paid`, {
@@ -875,7 +926,7 @@
     } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.markPayoutPaid = id => {
-    tg.showConfirm('تأكيد صرف هذا المستحق؟ لا يمكن التراجع عن العملية.', async ok => {
+    window.confirmAction('تأكيد صرف هذا المستحق؟ لا يمكن التراجع عن العملية.', async ok => {
       if (!ok) return;
       try {
         await window.requestJson(`${API}/api/admin/payouts/${id}/mark-paid`, {

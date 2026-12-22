@@ -89,7 +89,7 @@
   }
 
   window.update = (i, d) => { if (cart[i].quantity + d > 0) cart[i].quantity += d; else cart.splice(i,1); localStorage.setItem('dragon_cart', JSON.stringify(cart)); render(); };
-  window.remove = i => { tg.showConfirm('حذف المنتج؟', ok => { if(ok) { cart.splice(i,1); localStorage.setItem('dragon_cart', JSON.stringify(cart)); render(); } }); };
+  window.remove = i => { window.confirmAction('حذف المنتج؟', ok => { if(ok) { cart.splice(i,1); localStorage.setItem('dragon_cart', JSON.stringify(cart)); render(); } }); };
 
   document.getElementById('locateBtn').onclick = () => {
     if (!navigator.geolocation) { tg.showAlert('متصفحك لا يدعم تحديد الموقع'); return; }

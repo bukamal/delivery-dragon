@@ -129,7 +129,7 @@
     await loadStats();
     document.querySelector('[data-tab="active"]').click();
   });
-  window.reject = id => tg.showConfirm('رفض الطلب؟', ok => {
+  window.reject = id => window.confirmAction('رفض الطلب؟', ok => {
     if (ok) runOrderAction(id, 'reject-order', loadAvailable);
   });
   
@@ -150,7 +150,7 @@
     await loadStats();
     document.querySelector('[data-tab="available"]').click();
   });
-  window.cancelOrder = id => tg.showConfirm('تعذر التوصيل؟', ok => {
+  window.cancelOrder = id => window.confirmAction('تعذر التوصيل؟', ok => {
     if (ok) runOrderAction(id, 'cancel-order', async () => {
       await loadActive();
       await loadAvailable();

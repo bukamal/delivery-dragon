@@ -1285,7 +1285,56 @@ app.post('/api/admin/payouts/:transactionId/mark-paid', async (req, res) => {
     res.json({ success: true });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
-app.get('/api/admin/shops', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const shops = await pool.query(`SELECT s.*, u.name as owner_name, u.phone as owner_phone, c.name as category_name, ct.name as city_name FROM shops s JOIN users u ON s.owner_id=u.id LEFT JOIN shop_categories c ON s.category_id=c.id LEFT JOIN cities ct ON s.city_id=ct.id ORDER BY s.created_at DESC`); res.json(shops.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.get('/api/admin/shops', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const shops = await pool.query(`SELECT s.*, u.name as owner_name, u.phone as owner_phone, u.is_approved as owner_approved, c.name as category_name, ct.name as city_name FROM shops s JOIN users u ON s.owner_id=u.id LEFT JOIN shop_categories c ON s.category_id=c.id LEFT JOIN cities ct ON s.city_id=ct.id ORDER BY s.created_at DESC`); res.json(shops.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.post('/api/admin/users/:userId/set-approval', async (req, res) => {
+  try {
+    const is_approved = req.body?.is_approved === true;
+    const updated = await pool.query(
+      `UPDATE users SET is_approved=$1 WHERE id=$2 AND role IN ('shop','rider') RETURNING id, role, is_approved`,
+      [is_approved, req.params.userId]
+    );
+    if (!updated.rowCount) return res.status(404).json({ error: 'الحساب غير موجود' });
+    res.json({ success: true, is_approved });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.post('/api/admin/users/:userId/reject', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const user = (await client.query('SELECT id, role FROM users WHERE id=$1', [req.params.userId])).rows[0];
+    if (!user || !['shop', 'rider'].includes(user.role)) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'الطلب غير موجود' });
+    }
+    if (user.role === 'shop') {
+      const shop = (await client.query('SELECT id FROM shops WHERE owner_id=$1 LIMIT 1', [user.id])).rows[0];
+      if (shop && (await client.query('SELECT 1 FROM orders WHERE shop_id=$1 LIMIT 1', [shop.id])).rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'للمتجر سجل طلبات؛ لا يمكن حذف طلبه' });
+      }
+      if (shop) await client.query('DELETE FROM shops WHERE id=$1', [shop.id]);
+    } else {
+      if ((await client.query('SELECT 1 FROM orders WHERE rider_id=$1 LIMIT 1', [user.id])).rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'للسائق سجل طلبات؛ لا يمكن حذف طلبه' });
+      }
+      await client.query('DELETE FROM rider_details WHERE user_id=$1', [user.id]);
+    }
+    await client.query("UPDATE users SET role='customer', is_approved=true WHERE id=$1", [user.id]);
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(500).json({ error: error.message });
+  } finally { client.release(); }
+});
+app.post('/api/admin/shops/:shopId/toggle-open', async (req, res) => {
+  try {
+    const updated = await pool.query('UPDATE shops SET is_open = NOT is_open WHERE id=$1 RETURNING is_open', [req.params.shopId]);
+    if (!updated.rowCount) return res.status(404).json({ error: 'المتجر غير موجود' });
+    res.json({ success: true, is_open: updated.rows[0].is_open });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
 app.put('/api/admin/shops/:shopId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { shopId } = req.params; const { shop_name, phone, address, is_open, category_id, city_id } = req.body; await pool.query(`UPDATE shops SET shop_name=$1, phone=$2, address=$3, is_open=$4, category_id=$5, city_id=$6 WHERE id=$7`,[shop_name, phone, address, is_open, category_id, city_id, shopId]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.delete('/api/admin/shops/:shopId', requireAuth, async (req, res) => {
   const client = await pool.connect();

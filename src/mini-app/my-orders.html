@@ -96,7 +96,7 @@
     await Promise.all([fetch(`${API}/api/orders/${currentOrderId}/rate`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({rating:shopRating,comment:c,target:'shop'})}),fetch(`${API}/api/orders/${currentOrderId}/rate`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({rating:riderRating,comment:c,target:'rider'})})]);
     tg.showAlert('شكراً!'); closeModal(); load();
   };
-  window.cancel = async id => { tg.showConfirm('إلغاء الطلب؟',async ok=>{ if(ok) await fetch(`${API}/api/orders/${id}/cancel`,{method:'POST',headers:{'X-Telegram-Init-Data':tg.initData}}); load(); }); };
+  window.cancel = async id => { window.confirmAction('إلغاء الطلب؟',async ok=>{ if(ok) await fetch(`${API}/api/orders/${id}/cancel`,{method:'POST',headers:{'X-Telegram-Init-Data':tg.initData}}); load(); }); };
   window.closeModal = () => document.getElementById('ratingModal').style.display='none';
 
   document.querySelectorAll('[data-filter]').forEach(btn => btn.onclick = () => {
