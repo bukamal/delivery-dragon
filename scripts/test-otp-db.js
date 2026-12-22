@@ -12,15 +12,18 @@ const start=source.indexOf('async function checkOtpRateLimit');
 const end=source.indexOf('let botInitialized');
 const ctx=vm.createContext({pool:client});
 vm.runInContext(source.slice(start,end),ctx);
+const key=`test:${Date.now()}`;
 try {
   await client.connect();
-  await client.query('CREATE TEMP TABLE otp_attempts(key text PRIMARY KEY, attempts integer NOT NULL DEFAULT 0, window_start timestamptz NOT NULL DEFAULT now())');
-  for(let i=1;i<=5;i++) assert.equal(await ctx.checkOtpRateLimit('test:1'),true);
-  assert.equal(await ctx.checkOtpRateLimit('test:1'),false);
-  assert.equal(await ctx.checkOtpRateLimit('test:2'),true);
-  await client.query("UPDATE otp_attempts SET window_start=now()-interval '16 minutes' WHERE key='test:1'");
-  assert.equal(await ctx.checkOtpRateLimit('test:1'),true);
-  await ctx.clearOtpAttempts('test:1');
-  assert.equal((await client.query("SELECT count(*) FROM otp_attempts WHERE key='test:1'")).rows[0].count,'0');
-  console.log('Shared OTP rate limit: 7 assertions passed on temporary table');
-} finally { await client.end(); }
+  for(let i=1;i<=5;i++) assert.equal(await ctx.checkOtpRateLimit(key),true);
+  assert.equal(await ctx.checkOtpRateLimit(key),false);
+  assert.equal(await ctx.checkOtpRateLimit(`${key}:other`),true);
+  await client.query('UPDATE otp_attempts SET window_start=now()-interval \'16 minutes\' WHERE key=$1',[key]);
+  assert.equal(await ctx.checkOtpRateLimit(key),true);
+  await ctx.clearOtpAttempts(key);
+  assert.equal((await client.query('SELECT count(*) FROM otp_attempts WHERE key=$1',[key])).rows[0].count,'0');
+  console.log('Shared OTP rate limit: 7 assertions passed');
+} finally {
+  await client.query('DELETE FROM otp_attempts WHERE key LIKE $1',[`${key}%`]).catch(()=>{});
+  await client.end();
+}

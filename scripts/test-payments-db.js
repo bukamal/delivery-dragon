@@ -12,7 +12,7 @@ const source=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
 const handlers=new Map();
 const ctx=vm.createContext({app:{post:(path,handler)=>handlers.set(path,handler)},pool:client,
   getDbUser:async()=>({id:1,role:'admin',is_approved:true}),
-  notifyShop:async()=>{},notifyCustomer:async()=>{},notifyRiderIfCancelled:async()=>{}});
+  notifyShop:async()=>{},notifyCustomer:async()=>{},notifyRiderIfCancelled:async()=>{},logOrderEvent:async()=>{}});
 for(const path of ['/api/admin/orders/:orderId/approve','/api/admin/orders/:orderId/reject','/api/orders/:orderId/cancel']) {
   const start=source.indexOf(`app.post('${path}'`);
   const end=source.indexOf('\napp.',start+1);

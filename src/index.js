@@ -152,6 +152,14 @@ async function canAccessOrder(userId, orderId) {
   return r.rowCount > 0;
 }
 function damascusToday() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Damascus' }); }
+async function logOrderEvent(orderId, event, actorId = null, details = null) {
+  try {
+    await pool.query(
+      'INSERT INTO order_events (order_id, event, actor_id, details) VALUES ($1,$2,$3,$4)',
+      [orderId, event, actorId, details ? JSON.stringify(details) : null]
+    );
+  } catch (error) { console.error('Order event log error:', error.message); }
+}
 
 async function notifyShop(orderId) {
   try {
@@ -277,6 +285,7 @@ bot.on(':photo', async (ctx) => {
     const orderId = order.rows[0].id;
     const fileId = ctx.message.photo[ctx.message.photo.length - 1].file_id;
     await pool.query(`UPDATE orders SET screenshot_file_id=$1, status=$2 WHERE id=$3 AND status='verifying'`, [fileId, 'pending', orderId]);
+    await logOrderEvent(orderId, 'payment_submitted', dbUser.id);
     if (ADMIN_ID) {
       await bot.api.sendMessage(ADMIN_ID, `🛡 *طلب جديد للمراجعة*\n\nرقم الطلب: #${orderId}\nالزبون: ${dbUser.name || ctx.from.first_name}\nالمبلغ: ${order.rows[0].total_price} ل.س\n\n[اضغط لمراجعة الطلب](${MINI_APP_URL}/admin-dashboard.html)`, { parse_mode: 'Markdown' });
     }
@@ -407,6 +416,7 @@ app.post('/api/orders/:orderId/verify-code', requireAuth, async (req, res) => {
     if (String(order.rows[0].confirmation_code) !== String(code)) return res.status(400).json({ error: 'الكود غير صحيح' });
     await pool.query(`UPDATE orders SET code_verified = true WHERE id = $1`, [orderId]);
     await clearOtpAttempts(`code:${orderId}`);
+    await logOrderEvent(orderId, 'delivery_code_verified', dbUser.id);
     res.json({ valid: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -546,13 +556,18 @@ app.put('/api/me/update', async (req, res) => {
   } catch(error) { res.status(500).json({ error: error.message }); }
 });
 app.post('/api/register/shop', async (req, res) => {
+  const client = await pool.connect();
   try {
     const tgUser = req.tgUser;
     const { name, shop_name, category_id, phone, address, city_id, latitude, longitude } = req.body;
     if (!shop_name || !shop_name.trim()) return res.status(400).json({ error: 'اسم المتجر مطلوب' });
-    const existingUser = await getDbUser(tgUser.id);
-    if (existingUser && !['customer', 'shop'].includes(existingUser.role)) return res.status(403).json({ error: 'تغيير الدور يتطلب مراجعة الإدارة' });
-    const userRes = await pool.query(
+    await client.query('BEGIN');
+    const existingUser = (await client.query('SELECT * FROM users WHERE telegram_id=$1', [tgUser.id.toString()])).rows[0];
+    if (existingUser && !['customer', 'shop'].includes(existingUser.role)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'تغيير الدور يتطلب مراجعة الإدارة' });
+    }
+    const userRes = await client.query(
       `INSERT INTO users (telegram_id, name, phone, role, is_approved) VALUES ($1,$2,$3,'shop',false)
        ON CONFLICT(telegram_id) DO UPDATE SET
          name=EXCLUDED.name, phone=EXCLUDED.phone,
@@ -561,29 +576,33 @@ app.post('/api/register/shop', async (req, res) => {
        RETURNING id`,
       [tgUser.id.toString(), name, phone]
     );
-    const userId = userRes.rows[0].id;
-    const shop = await pool.query('SELECT id FROM shops WHERE owner_id=$1 ORDER BY id LIMIT 1', [userId]);
-    if (shop.rows[0]) {
-      await pool.query(
-        `UPDATE shops SET shop_name=$1, category_id=$2, phone=$3, address=$4, city_id=$5, latitude=$6, longitude=$7 WHERE id=$8`,
-        [shop_name.trim(), category_id || null, phone, address, city_id || null, latitude, longitude, shop.rows[0].id]
-      );
-    } else {
-      await pool.query(
-        `INSERT INTO shops (owner_id, shop_name, category_id, phone, address, city_id, latitude, longitude) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [userId, shop_name.trim(), category_id || null, phone, address, city_id || null, latitude, longitude]
-      );
-    }
+    await client.query(
+      `INSERT INTO shops (owner_id, shop_name, category_id, phone, address, city_id, latitude, longitude)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT(owner_id) DO UPDATE SET
+         shop_name=EXCLUDED.shop_name, category_id=EXCLUDED.category_id, phone=EXCLUDED.phone,
+         address=EXCLUDED.address, city_id=EXCLUDED.city_id, latitude=EXCLUDED.latitude, longitude=EXCLUDED.longitude`,
+      [userRes.rows[0].id, shop_name.trim(), category_id || null, phone, address, city_id || null, latitude, longitude]
+    );
+    await client.query('COMMIT');
     res.status(201).json({ success: true });
-  } catch(error) { res.status(500).json({ error: error.message }); }
+  } catch(error) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(500).json({ error: error.message });
+  } finally { client.release(); }
 });
 app.post('/api/register/rider', async (req, res) => {
+  const client = await pool.connect();
   try {
     const tgUser = req.tgUser;
     const { name, phone, vehicle_type } = req.body;
-    const existingUser = await getDbUser(tgUser.id);
-    if (existingUser && !['customer', 'rider'].includes(existingUser.role)) return res.status(403).json({ error: 'تغيير الدور يتطلب مراجعة الإدارة' });
-    const userRes = await pool.query(
+    await client.query('BEGIN');
+    const existingUser = (await client.query('SELECT * FROM users WHERE telegram_id=$1', [tgUser.id.toString()])).rows[0];
+    if (existingUser && !['customer', 'rider'].includes(existingUser.role)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'تغيير الدور يتطلب مراجعة الإدارة' });
+    }
+    const userRes = await client.query(
       `INSERT INTO users (telegram_id, name, phone, role, is_approved) VALUES ($1,$2,$3,'rider',false)
        ON CONFLICT(telegram_id) DO UPDATE SET
          name=EXCLUDED.name, phone=EXCLUDED.phone,
@@ -592,13 +611,17 @@ app.post('/api/register/rider', async (req, res) => {
        RETURNING id`,
       [tgUser.id.toString(), name, phone]
     );
-    await pool.query(
+    await client.query(
       `INSERT INTO rider_details (user_id, vehicle_type) VALUES ($1,$2)
        ON CONFLICT(user_id) DO UPDATE SET vehicle_type=EXCLUDED.vehicle_type`,
       [userRes.rows[0].id, vehicle_type || 'دراجة']
     );
+    await client.query('COMMIT');
     res.status(201).json({ success: true });
-  } catch(error) { res.status(500).json({ error: error.message }); }
+  } catch(error) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(500).json({ error: error.message });
+  } finally { client.release(); }
 });
 app.post('/api/orders', async (req, res) => {
   try {
@@ -665,6 +688,7 @@ app.post('/api/orders', async (req, res) => {
       [dbUser.id, shop_id, validZoneId, JSON.stringify(frozenItems), subtotal, calculatedDeliveryFee, total, address, validCityId, delivery_latitude, delivery_longitude, pricing.platform_fee]
     );
     const orderId = orderResult.rows[0].id;
+    await logOrderEvent(orderId, 'created', dbUser.id, { subtotal, delivery_fee: calculatedDeliveryFee, total, commission: pricing.platform_fee });
     if (dbUser.chat_id) await bot.api.sendMessage(dbUser.chat_id, `📸 *تم إنشاء الطلب #${orderId}*\n\nالمبلغ الإجمالي: ${total} ل.س (توصيل: ${calculatedDeliveryFee} ل.س)\n\nالرجاء إرسال لقطة شاشة عملية الدفع الآن (كصورة) لتأكيد الطلب.`, { parse_mode: 'Markdown' }).catch(e => console.error('Order notify error:', e));
 
     const paymentInfo = (SHAM_CASH_NAME && SHAM_CASH_WALLET) ? {
@@ -756,6 +780,7 @@ app.post('/api/shop/orders/:orderId/verify-pickup', requireAuth, async (req, res
     
     await pool.query(`UPDATE orders SET pickup_verified = true WHERE id = $1`, [orderId]);
     await clearOtpAttempts(`pickup:${orderId}`);
+    await logOrderEvent(orderId, 'pickup_verified', dbUser.id);
     
     // إشعار السائق بأنه تم تأكيد الاستلام
     if (o.rider_id) {
@@ -794,6 +819,7 @@ app.post('/api/shop/orders/:orderId/status', async (req, res) => {
       [status, orderId, dbUser.id, allowedFrom]
     );
     if (result.rowCount === 0) return res.status(409).json({ error: 'لا يمكن تحديث الطلب في حالته الحالية' });
+    await logOrderEvent(orderId, 'shop_status_updated', dbUser.id, { status });
 
     if (status === 'ready_for_pickup') {
       await notifyRiders(orderId);
@@ -952,6 +978,7 @@ app.post('/api/rider/accept-order', async (req, res) => {
       [dbUser.id, customerCode, pickupCode, order_id]
     );
     if (result.rowCount === 0) return res.status(409).json({ error: 'Order already taken' });
+    await logOrderEvent(order_id, 'rider_accepted', dbUser.id);
     
     await notifyCustomer(order_id, 'delivering');
     
@@ -1029,6 +1056,7 @@ app.post('/api/rider/complete-order', async (req, res) => {
       await client.query('ROLLBACK');
       throw txError;
     } finally { client.release(); }
+    await logOrderEvent(order_id, 'completed', dbUser.id, { platformCommission, shopNet, riderFee });
     await notifyCustomer(order_id, 'completed');
     await notifyAdmin(order_id, 'completed');
     const shopOwner = await pool.query(`SELECT u.chat_id FROM users u JOIN shops s ON u.id = s.owner_id WHERE s.id = (SELECT shop_id FROM orders WHERE id = $1)`, [order_id]);
@@ -1045,6 +1073,7 @@ app.post('/api/rider/cancel-order', async (req, res) => {
     const result = await pool.query(`UPDATE orders SET rider_id = NULL, status = 'ready_for_pickup' WHERE id = $1 AND rider_id = $2 AND status = 'delivering'`, [order_id, dbUser.id]);
     if (result.rowCount === 0) return res.status(400).json({ error: 'Order not found or not yours' });
     if (reason) await pool.query(`UPDATE orders SET cancel_reason=$1 WHERE id=$2`, [reason, order_id]);
+    await logOrderEvent(order_id, 'rider_cancelled', dbUser.id, { reason: reason || null });
     await notifyCustomer(order_id, 'ready_for_pickup');
     await notifyRiders(order_id);
     res.json({ success: true });
@@ -1071,7 +1100,7 @@ app.get('/api/admin/stats', requireAuth, async (req, res) => {
 app.get('/api/admin/pending', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const pending = await pool.query(`SELECT id, telegram_id, name, phone, role, created_at FROM users WHERE is_approved=false AND role IN ('shop','rider') ORDER BY created_at DESC`); res.json(pending.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.post('/api/admin/approve', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { user_id } = req.body; await pool.query(`UPDATE users SET is_approved=true WHERE id=$1`,[user_id]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/admin/orders/pending', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { page=1, limit=10 } = req.query; const offset = (page-1)*limit; const orders = await pool.query(`SELECT o.*, u.name as customer_name, s.shop_name FROM orders o JOIN users u ON o.customer_id = u.id JOIN shops s ON o.shop_id = s.id WHERE o.status = 'pending' ORDER BY o.created_at DESC LIMIT $1 OFFSET $2`, [limit, offset]); res.json(orders.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
-app.post('/api/admin/orders/:orderId/approve', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { orderId } = req.params; const updated = await pool.query(`UPDATE orders SET status='paid' WHERE id=$1 AND status='pending' AND screenshot_file_id IS NOT NULL`,[orderId]); if (!updated.rowCount) return res.status(409).json({ error: 'الطلب ليس بانتظار مراجعة الدفع أو تمت معالجته' }); await notifyShop(orderId); await notifyCustomer(orderId, 'paid'); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.post('/api/admin/orders/:orderId/approve', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { orderId } = req.params; const updated = await pool.query(`UPDATE orders SET status='paid' WHERE id=$1 AND status='pending' AND screenshot_file_id IS NOT NULL`,[orderId]); if (!updated.rowCount) return res.status(409).json({ error: 'الطلب ليس بانتظار مراجعة الدفع أو تمت معالجته' }); await logOrderEvent(orderId, 'payment_approved', dbUser.id); await notifyShop(orderId); await notifyCustomer(orderId, 'paid'); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.post('/api/admin/orders/:orderId/reject', async (req, res) => {
   try {
     const tgUser = req.tgUser;
@@ -1080,6 +1109,7 @@ app.post('/api/admin/orders/:orderId/reject', async (req, res) => {
     const { orderId } = req.params;
     const rejected = await pool.query(`UPDATE orders SET status='rejected' WHERE id=$1 AND status IN ('verifying','pending')`, [orderId]);
     if (!rejected.rowCount) return res.status(409).json({ error: 'لا يمكن رفض طلب مدفوع أو مكتمل؛ يلزم إجراء استرداد مستقل' });
+    await logOrderEvent(orderId, 'payment_rejected', dbUser.id);
     await notifyCustomer(orderId, 'rejected');
     await notifyRiderIfCancelled(orderId, 'تم رفض الطلب من قبل الإدارة');
     res.json({ success: true });
@@ -1175,6 +1205,17 @@ app.get('/api/admin/zones', async (req, res) => { try { const tgUser = req.tgUse
 app.post('/api/admin/zones', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { city_id, zone_name, base_fee } = req.body; await pool.query('INSERT INTO delivery_zones (city_id, zone_name, base_fee, is_active) VALUES ($1, $2, $3, true)', [city_id, zone_name, base_fee]); res.status(201).json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.put('/api/admin/zones/:zoneId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { zoneId } = req.params; const { city_id, zone_name, base_fee, is_active } = req.body; await pool.query('UPDATE delivery_zones SET city_id=$1, zone_name=$2, base_fee=$3, is_active=$4 WHERE id=$5', [city_id, zone_name, base_fee, is_active, zoneId]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.delete('/api/admin/zones/:zoneId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { zoneId } = req.params; await pool.query('DELETE FROM delivery_zones WHERE id=$1', [zoneId]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.get('/api/admin/orders/:orderId/events', async (req, res) => {
+  try {
+    const events = await pool.query(
+      `SELECT e.id, e.event, e.details, e.created_at, u.name as actor_name
+       FROM order_events e LEFT JOIN users u ON u.id = e.actor_id
+       WHERE e.order_id = $1 ORDER BY e.created_at ASC, e.id ASC`,
+      [req.params.orderId]
+    );
+    res.json(events.rows);
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
 app.get('/api/admin/completed-orders', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { startDate, endDate, city_id } = req.query; let query = `SELECT o.id, o.total_price, o.platform_commission, o.shop_net, o.rider_fee, u_customer.name as customer_name, u_shop.name as shop_name, u_rider.name as rider_name, o.created_at FROM orders o JOIN users u_customer ON o.customer_id = u_customer.id JOIN shops s ON o.shop_id = s.id JOIN users u_shop ON s.owner_id = u_shop.id LEFT JOIN users u_rider ON o.rider_id = u_rider.id WHERE o.status = 'completed'`; const params = []; let paramIndex = 1; if (startDate && endDate) { query += ` AND o.created_at >= $${paramIndex} AND o.created_at <= $${paramIndex+1}`; params.push(startDate, endDate); paramIndex += 2; } if (city_id) { query += ` AND o.city_id = $${paramIndex}`; params.push(city_id); } query += ` ORDER BY o.created_at DESC`; const result = await pool.query(query, params); res.json(result.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.post('/api/orders/:orderId/rate', async (req, res) => {
   try {
@@ -1199,7 +1240,7 @@ app.post('/api/orders/:orderId/rate', async (req, res) => {
 });
 app.get('/api/admin/ratings', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const ratings = await pool.query(`SELECT r.*, u_from.name as from_name, u_to.name as to_name, o.id as order_id FROM ratings r JOIN users u_from ON r.from_user_id = u_from.id JOIN users u_to ON r.to_user_id = u_to.id JOIN orders o ON r.order_id = o.id ORDER BY r.created_at DESC`); res.json(ratings.rows); } catch (error) { res.status(500).json({ error: error.message }); } });
 app.delete('/api/admin/ratings/:ratingId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { ratingId } = req.params; await pool.query('DELETE FROM ratings WHERE id = $1', [ratingId]); res.json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
-app.post('/api/orders/:orderId/cancel', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); const { orderId } = req.params; const order = await pool.query('SELECT status FROM orders WHERE id=$1 AND customer_id=$2', [orderId, dbUser.id]); if (!order.rows[0]) return res.status(404).json({ error: 'Order not found' }); if (!['verifying', 'pending'].includes(order.rows[0].status)) { return res.status(400).json({ error: 'لا يمكن إلغاء الطلب في هذه المرحلة' }); } const updated = await pool.query("UPDATE orders SET status='rejected' WHERE id=$1 AND customer_id=$2 AND status IN ('verifying','pending')", [orderId, dbUser.id]); if (!updated.rowCount) return res.status(409).json({ error: 'تغيرت حالة الطلب؛ لا يمكن إلغاؤه' }); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.post('/api/orders/:orderId/cancel', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); const { orderId } = req.params; const order = await pool.query('SELECT status FROM orders WHERE id=$1 AND customer_id=$2', [orderId, dbUser.id]); if (!order.rows[0]) return res.status(404).json({ error: 'Order not found' }); if (!['verifying', 'pending'].includes(order.rows[0].status)) { return res.status(400).json({ error: 'لا يمكن إلغاء الطلب في هذه المرحلة' }); } const updated = await pool.query("UPDATE orders SET status='rejected' WHERE id=$1 AND customer_id=$2 AND status IN ('verifying','pending')", [orderId, dbUser.id]); if (!updated.rowCount) return res.status(409).json({ error: 'تغيرت حالة الطلب؛ لا يمكن إلغاؤه' }); await logOrderEvent(orderId, 'cancelled_by_customer', dbUser.id); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 // ========== SUPPORT CHAT ==========
 app.post('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const { message } = req.body; if (!message || !message.trim()) return res.status(400).json({ error: 'Message required' }); await pool.query(`INSERT INTO support_messages (user_id, message, is_from_admin) VALUES ($1, $2, false)`, [dbUser.id, message.trim()]); res.status(201).json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const messages = await pool.query(`SELECT m.*, u.name as user_name, u.role as user_role, a.name as admin_name FROM support_messages m JOIN users u ON m.user_id = u.id LEFT JOIN users a ON m.admin_id = a.id WHERE m.user_id = $1 ORDER BY m.created_at ASC`, [dbUser.id]); res.json(messages.rows); } catch (error) { res.status(500).json({ error: error.message }); } });
