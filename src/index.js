@@ -310,9 +310,38 @@ async function calculateETA(originLat, originLng, destLat, destLng) {
 }
 
 // ========== PUBLIC ROUTES ==========
-app.get('/api/categories', optionalAuth, async (req, res) => { const result = await pool.query('SELECT * FROM shop_categories'); res.json(result.rows); });
-app.get('/api/cities', optionalAuth, async (req, res) => { const result = await pool.query('SELECT * FROM cities WHERE is_active = true ORDER BY name'); res.json(result.rows); });
-app.get('/api/zones', optionalAuth, async (req, res) => { const { city_id } = req.query; let query = 'SELECT * FROM delivery_zones WHERE is_active = true'; const params = []; if (city_id) { query += ' AND city_id = $1'; params.push(city_id); } query += ' ORDER BY zone_name'; const result = await pool.query(query, params); res.json(result.rows); });
+app.get('/api/categories', optionalAuth, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM shop_categories');
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Categories error:', error);
+    res.status(503).json({ error: 'قاعدة البيانات غير متاحة مؤقتاً' });
+  }
+});
+app.get('/api/cities', optionalAuth, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM cities WHERE is_active = true ORDER BY name');
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Cities error:', error);
+    res.status(503).json({ error: 'قاعدة البيانات غير متاحة مؤقتاً' });
+  }
+});
+app.get('/api/zones', optionalAuth, async (req, res) => {
+  try {
+    const { city_id } = req.query;
+    let query = 'SELECT * FROM delivery_zones WHERE is_active = true';
+    const params = [];
+    if (city_id) { query += ' AND city_id = $1'; params.push(city_id); }
+    query += ' ORDER BY zone_name';
+    const result = await pool.query(query, params);
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Zones error:', error);
+    res.status(503).json({ error: 'قاعدة البيانات غير متاحة مؤقتاً' });
+  }
+});
 app.get('/api/shops', optionalAuth, async (req, res) => { try { const { city_id, category_id, page=1, limit=20 } = req.query; const offset = (page-1)*limit; let query = `SELECT s.*, c.name as category_name, c.icon FROM shops s LEFT JOIN shop_categories c ON s.category_id=c.id WHERE s.is_open=true`; const params = []; if (city_id) { query += ' AND s.city_id = $1'; params.push(city_id); } if (category_id) { query += ` AND s.category_id = $${params.length+1}`; params.push(category_id); } query += ` ORDER BY s.created_at DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`; params.push(limit, offset); const result = await pool.query(query, params); res.json(result.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/shops/:shopId/products', optionalAuth, async (req, res) => { try { const { shopId } = req.params; const result = await pool.query(`SELECT p.*, pc.name as category_name FROM products p LEFT JOIN product_categories pc ON p.category_id=pc.id WHERE p.shop_id=$1 AND p.is_available=true ORDER BY pc.display_order, p.name`,[shopId]); const categories = {}; result.rows.forEach(p => { const cat = p.category_name || 'أخرى'; if (!categories[cat]) categories[cat] = []; categories[cat].push(p); }); res.json({ categories }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/orders/:orderId/status', requireAuth, async (req, res) => {
@@ -429,7 +458,8 @@ app.get('/api/health', async (req, res) => {
     await pool.query('SELECT 1');
     res.json({ ok: true, db: 'up', time: new Date().toISOString() });
   } catch (error) {
-    res.status(500).json({ ok: false, db: 'down', error: error.message });
+    console.error('Database health check failed:', error.code);
+    res.status(503).json({ ok: false, db: 'down' });
   }
 });
 
