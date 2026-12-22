@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>شاهين | الدعم الفني</title>
+  <script src="config.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -40,7 +41,7 @@
   (function() {
     const tg = Telegram.WebApp; tg.ready(); tg.expand();
     if (tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(() => history.back()); }
-    const API = 'https://delivery-dragon.vercel.app';
+    const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
     const messagesContainer = document.getElementById('messagesContainer');
     const messageInput = document.getElementById('messageInput');
     const sendBtn = document.getElementById('sendBtn');

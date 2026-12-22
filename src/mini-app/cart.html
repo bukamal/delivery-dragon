@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>شاهين | السلة</title>
+  <script src="config.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -51,13 +52,13 @@
   const tg = Telegram.WebApp; tg.ready();
   if (tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(() => history.back()); }
   document.getElementById('backBtn').onclick = () => history.back();
-  const API = 'https://delivery-dragon.vercel.app';
+  const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
   let cart = JSON.parse(localStorage.getItem('dragon_cart')) || [];
   if (!cart.length) location.href = 'customer-home.html';
   let deliveryFee = 0, currentTotal = 0;
 
   async function fetchProductImage(productId) {
-    try { const res = await fetch(`${API}/api/shop/products/${productId}`, { headers: { 'X-Telegram-Init-Data': tg.initData } }); if(res.ok) { const p = await res.json(); return p.image_url; } } catch(e) {}
+    try { const res = await fetch(`${API}/api/products/${productId}`); if(res.ok) { const p = await res.json(); return p.image_url; } } catch(e) {}
     return null;
   }
 

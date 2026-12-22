@@ -96,9 +96,17 @@ CREATE TABLE IF NOT EXISTS orders (
     screenshot_file_id TEXT,
     confirmation_code TEXT,
     code_verified BOOLEAN DEFAULT false,
+    pickup_code TEXT,
+    pickup_verified BOOLEAN DEFAULT false,
+    cancel_reason TEXT,
     rider_accepted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- ترحيل الأعمدة المفقودة في قواعد البيانات القائمة
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_code TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_verified BOOLEAN DEFAULT false;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
 
 -- مواقع السائقين
 CREATE TABLE IF NOT EXISTS rider_locations (
@@ -116,8 +124,11 @@ CREATE TABLE IF NOT EXISTS rider_details (
     vehicle_number TEXT,
     is_online BOOLEAN DEFAULT false,
     current_lat REAL,
-    current_lng REAL
+    current_lng REAL,
+    last_rejected_order INTEGER
 );
+
+ALTER TABLE rider_details ADD COLUMN IF NOT EXISTS last_rejected_order INTEGER;
 
 -- المعاملات المالية
 CREATE TABLE IF NOT EXISTS financial_transactions (
@@ -155,4 +166,33 @@ CREATE TABLE IF NOT EXISTS support_messages (
 CREATE INDEX IF NOT EXISTS idx_users_telegram_id ON users(telegram_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_shop_id ON orders(shop_id);
+CREATE INDEX IF NOT EXISTS idx_orders_rider_id ON orders(rider_id);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_city_id ON orders(city_id);
 CREATE INDEX IF NOT EXISTS idx_products_shop_id ON products(shop_id);
+CREATE INDEX IF NOT EXISTS idx_products_category_id ON products(category_id);
+CREATE INDEX IF NOT EXISTS idx_product_categories_shop_id ON product_categories(shop_id);
+CREATE INDEX IF NOT EXISTS idx_shops_city_id ON shops(city_id);
+CREATE INDEX IF NOT EXISTS idx_shops_owner_id ON shops(owner_id);
+CREATE INDEX IF NOT EXISTS idx_rider_locations_order_id ON rider_locations(order_id);
+CREATE INDEX IF NOT EXISTS idx_financial_transactions_order_id ON financial_transactions(order_id);
+CREATE INDEX IF NOT EXISTS idx_ratings_to_user_id ON ratings(to_user_id);
+CREATE INDEX IF NOT EXISTS idx_ratings_order_id ON ratings(order_id);
+CREATE INDEX IF NOT EXISTS idx_support_messages_user_id ON support_messages(user_id);
+CREATE INDEX IF NOT EXISTS idx_support_messages_unread ON support_messages(user_id, is_read) WHERE is_from_admin = false;
+
+-- Supabase: تفعيل RLS على جميع الجداول (الباك-إند يتصل مباشرة كمالك الجداول فيتجاوز RLS)
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shop_categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shops ENABLE ROW LEVEL SECURITY;
+ALTER TABLE product_categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE delivery_zones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rider_locations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rider_details ENABLE ROW LEVEL SECURITY;
+ALTER TABLE financial_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ratings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_messages ENABLE ROW LEVEL SECURITY;

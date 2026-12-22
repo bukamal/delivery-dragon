@@ -6,6 +6,7 @@
   <title>شاهين | تتبع الطلب</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="config.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -87,7 +88,7 @@
   tg.ready();
   tg.expand();
   if (tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(() => history.back()); }
-  const API = 'https://delivery-dragon.vercel.app';
+  const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
   const orderId = new URLSearchParams(location.search).get('order_id');
   document.getElementById('orderId').innerText = orderId || 'غير معروف';
   if (!orderId) {

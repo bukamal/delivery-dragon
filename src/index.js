@@ -1,3 +1,5 @@
+import 'dotenv/config';
+import { randomInt } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -29,7 +31,9 @@ const allowedOrigins = [
   'https://delivery-mini-app.pages.dev',
   'https://72cdd4ae.delivery-mini-app.pages.dev',
   'https://delivery-mini-app.manhal-almasriiii199119.workers.dev',
-  'https://delivery-dragon.vercel.app'
+  'https://delivery-dragon.vercel.app',
+  ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()).filter(Boolean) : []),
+  ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:3000', 'http://127.0.0.1:3000'] : [])
 ];
 app.use(cors({
   origin: function (origin, callback) {
@@ -42,6 +46,7 @@ app.use(cors({
   credentials: true
 }));
 app.use(express.json({ limit: '20mb' }));
+app.use('/mini-app', express.static(new URL('./mini-app', import.meta.url).pathname));
 
 const SHAM_CASH_NAME = process.env.SHAM_CASH_NAME || null;
 const SHAM_CASH_WALLET = process.env.SHAM_CASH_WALLET || null;
@@ -88,16 +93,60 @@ function optionalAuth(req, res, next) {
   next();
 }
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-const bot = new Bot(process.env.BOT_TOKEN);
+const DATABASE_URL = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+if (!DATABASE_URL) console.warn('⚠️ DATABASE_URL / SUPABASE_DB_URL is not set');
+function normalizeDbUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  try {
+    const u = new URL(rawUrl);
+    u.searchParams.delete('sslmode');
+    u.searchParams.delete('ssl');
+    return u.toString();
+  } catch { return rawUrl; }
+}
+const isLocalDb = /localhost|127\.0\.0\.1/.test(DATABASE_URL || '');
+const pool = new Pool({
+  connectionString: normalizeDbUrl(DATABASE_URL),
+  ssl: isLocalDb ? undefined : { rejectUnauthorized: false },
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
+});
+pool.on('error', (err) => console.error('Unexpected PG pool error:', err));
+const bot = new Bot(process.env.BOT_TOKEN || '0:placeholder');
 const MINI_APP_URL = process.env.MINI_APP_URL || 'https://delivery-mini-app.manhal-almasriiii199119.workers.dev';
 const ADMIN_ID = process.env.ADMIN_ID;
 const PLATFORM_FIXED_FEE = parseFloat(process.env.PLATFORM_FIXED_FEE || '5000');
 const CRON_SECRET = process.env.CRON_SECRET || 'default-secret-change-me';
 
+const otpAttempts = new Map();
+function checkOtpRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 1000) {
+  const now = Date.now();
+  const entry = otpAttempts.get(key);
+  if (!entry || now - entry.first > windowMs) {
+    otpAttempts.set(key, { count: 1, first: now });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= maxAttempts;
+}
+
 let botInitialized = false;
 async function ensureBotInitialized() { if (!botInitialized) { await bot.init(); botInitialized = true; console.log('✅ Bot initialized'); } }
 async function getDbUser(telegramId) { const res = await pool.query('SELECT * FROM users WHERE telegram_id = $1', [telegramId.toString()]); return res.rows[0]; }
+async function canAccessOrder(userId, orderId) {
+  if (!userId || !orderId) return false;
+  const r = await pool.query(
+    `SELECT 1 FROM orders o JOIN shops s ON o.shop_id = s.id
+     WHERE o.id = $1 AND (
+       o.customer_id = $2 OR o.rider_id = $2 OR s.owner_id = $2
+       OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND role = 'admin')
+     ) LIMIT 1`,
+    [orderId, userId]
+  );
+  return r.rowCount > 0;
+}
+function damascusToday() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Damascus' }); }
 
 async function notifyShop(orderId) {
   try {
@@ -181,6 +230,9 @@ async function notifyRiderIfCancelled(orderId, reason = '') {
 bot.command('start', async (ctx) => {
   const telegramId = ctx.from.id; const chatId = ctx.chat.id.toString(); const name = ctx.from.first_name + (ctx.from.last_name ? ' ' + ctx.from.last_name : '');
   await pool.query(`INSERT INTO users (telegram_id, name, role, is_approved, chat_id) VALUES ($1,$2,'customer',true,$3) ON CONFLICT(telegram_id) DO UPDATE SET chat_id=EXCLUDED.chat_id, name=EXCLUDED.name`,[telegramId.toString(), name, chatId]);
+  if (ADMIN_ID && String(telegramId) === String(ADMIN_ID)) {
+    await pool.query(`UPDATE users SET role='admin', is_approved=true WHERE telegram_id=$1`, [telegramId.toString()]);
+  }
   ctx.reply('🦅 أهلاً بك في *شاهين - نحن أسرع إليك*! اضغط الزر لفتح التطبيق:', { parse_mode: 'Markdown', reply_markup: { inline_keyboard: [[{ text: '🚀 افتح شاهين', web_app: { url: MINI_APP_URL } }]] } });
 });
 bot.command('menu', (ctx) => ctx.reply('اضغط الزر أدناه لتصفح المطاعم:', { reply_markup: { inline_keyboard: [[{ text: '🍔 تصفح المطاعم', web_app: { url: MINI_APP_URL } }]] } }));
@@ -263,9 +315,11 @@ app.get('/api/cities', optionalAuth, async (req, res) => { const result = await 
 app.get('/api/zones', optionalAuth, async (req, res) => { const { city_id } = req.query; let query = 'SELECT * FROM delivery_zones WHERE is_active = true'; const params = []; if (city_id) { query += ' AND city_id = $1'; params.push(city_id); } query += ' ORDER BY zone_name'; const result = await pool.query(query, params); res.json(result.rows); });
 app.get('/api/shops', optionalAuth, async (req, res) => { try { const { city_id, category_id, page=1, limit=20 } = req.query; const offset = (page-1)*limit; let query = `SELECT s.*, c.name as category_name, c.icon FROM shops s LEFT JOIN shop_categories c ON s.category_id=c.id WHERE s.is_open=true`; const params = []; if (city_id) { query += ' AND s.city_id = $1'; params.push(city_id); } if (category_id) { query += ` AND s.category_id = $${params.length+1}`; params.push(category_id); } query += ` ORDER BY s.created_at DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`; params.push(limit, offset); const result = await pool.query(query, params); res.json(result.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/shops/:shopId/products', optionalAuth, async (req, res) => { try { const { shopId } = req.params; const result = await pool.query(`SELECT p.*, pc.name as category_name FROM products p LEFT JOIN product_categories pc ON p.category_id=pc.id WHERE p.shop_id=$1 AND p.is_available=true ORDER BY pc.display_order, p.name`,[shopId]); const categories = {}; result.rows.forEach(p => { const cat = p.category_name || 'أخرى'; if (!categories[cat]) categories[cat] = []; categories[cat].push(p); }); res.json({ categories }); } catch(error) { res.status(500).json({ error: error.message }); } });
-app.get('/api/orders/:orderId/status', optionalAuth, async (req, res) => {
+app.get('/api/orders/:orderId/status', requireAuth, async (req, res) => {
   try {
     const { orderId } = req.params;
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser || !(await canAccessOrder(dbUser.id, orderId))) return res.status(403).json({ error: 'Forbidden' });
     const order = await pool.query(
       `SELECT o.status, o.code_verified, u_rider.name as rider_name, u_rider.phone as rider_phone
        FROM orders o
@@ -279,10 +333,20 @@ app.get('/api/orders/:orderId/status', optionalAuth, async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-app.get('/api/orders/:orderId/location', optionalAuth, async (req, res) => { try { const { orderId } = req.params; const result = await pool.query(`SELECT latitude, longitude, updated_at FROM rider_locations WHERE order_id=$1 ORDER BY updated_at DESC LIMIT 1`, [orderId]); res.json(result.rows[0] || {}); } catch(error) { res.status(500).json({ error: error.message }); } });
-app.get('/api/orders/:orderId/eta', optionalAuth, async (req, res) => {
+app.get('/api/orders/:orderId/location', requireAuth, async (req, res) => {
   try {
     const { orderId } = req.params;
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser || !(await canAccessOrder(dbUser.id, orderId))) return res.status(403).json({ error: 'Forbidden' });
+    const result = await pool.query(`SELECT latitude, longitude, updated_at FROM rider_locations WHERE order_id=$1 ORDER BY updated_at DESC LIMIT 1`, [orderId]);
+    res.json(result.rows[0] || {});
+  } catch(error) { res.status(500).json({ error: error.message }); }
+});
+app.get('/api/orders/:orderId/eta', requireAuth, async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser || !(await canAccessOrder(dbUser.id, orderId))) return res.status(403).json({ error: 'Forbidden' });
     const order = await pool.query(`SELECT o.delivery_latitude, o.delivery_longitude, o.rider_id FROM orders o WHERE o.id = $1 AND o.status = 'delivering'`, [orderId]);
     if (!order.rows[0] || !order.rows[0].rider_id) return res.json({ eta: null, message: 'الطلب غير متاح للتتبع حاليًا' });
     const rider = await pool.query(`SELECT current_lat, current_lng FROM rider_details WHERE user_id = $1`, [order.rows[0].rider_id]);
@@ -294,16 +358,21 @@ app.get('/api/orders/:orderId/eta', optionalAuth, async (req, res) => {
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
 
-app.post('/api/orders/:orderId/verify-code', optionalAuth, async (req, res) => {
+app.post('/api/orders/:orderId/verify-code', requireAuth, async (req, res) => {
   try {
     const { orderId } = req.params;
     const { code } = req.body;
     if (!code) return res.status(400).json({ error: 'الكود مطلوب' });
-    const order = await pool.query(`SELECT confirmation_code, status FROM orders WHERE id = $1`, [orderId]);
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    if (!checkOtpRateLimit(`code:${orderId}`)) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
+    const order = await pool.query(`SELECT confirmation_code, status, customer_id FROM orders WHERE id = $1`, [orderId]);
     if (!order.rows[0]) return res.status(404).json({ error: 'الطلب غير موجود' });
+    if (order.rows[0].customer_id !== dbUser.id) return res.status(403).json({ error: 'Forbidden' });
     if (order.rows[0].status !== 'delivering') return res.status(400).json({ error: 'الطلب ليس قيد التوصيل' });
-    if (order.rows[0].confirmation_code !== code) return res.status(400).json({ error: 'الكود غير صحيح' });
+    if (String(order.rows[0].confirmation_code) !== String(code)) return res.status(400).json({ error: 'الكود غير صحيح' });
     await pool.query(`UPDATE orders SET code_verified = true WHERE id = $1`, [orderId]);
+    otpAttempts.delete(`code:${orderId}`);
     res.json({ valid: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -332,18 +401,54 @@ app.post('/api/webhook', async (req, res) => {
   }
 });
 
+app.get('/api/products/:productId', optionalAuth, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM products WHERE id=$1 AND is_available=true', [req.params.productId]);
+    if (!result.rows[0]) return res.status(404).json({ error: 'Not found' });
+    res.json(result.rows[0]);
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.get('/api/shops/:shopId/ratings', optionalAuth, async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT AVG(rating) as average, COUNT(*) as count FROM ratings WHERE to_user_id = (SELECT owner_id FROM shops WHERE id = $1)`, [req.params.shopId]);
+    res.json({ average: parseFloat(result.rows[0].average) || 0, count: parseInt(result.rows[0].count) || 0 });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+app.get('/api/cron/cleanup-stuck-orders', async (req, res) => {
+  try {
+    const auth = req.headers['authorization'];
+    if (auth !== `Bearer ${CRON_SECRET}`) return res.status(401).json({ error: 'Unauthorized' });
+    const result = await pool.query(`UPDATE orders SET status = 'paid' WHERE status = 'ready_for_pickup' AND created_at < NOW() - INTERVAL '30 minutes'`);
+    res.json({ success: true, updated: result.rowCount });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true, db: 'up', time: new Date().toISOString() });
+  } catch (error) {
+    res.status(500).json({ ok: false, db: 'down', error: error.message });
+  }
+});
+
 // ========== PROTECTED ROUTES ==========
 app.use('/api', requireAuth);
 
 app.get('/api/me', async (req, res) => {
   try {
     const tgUser = req.tgUser;
+    const isAdmin = ADMIN_ID && String(tgUser.id) === String(ADMIN_ID);
     const result = await pool.query(
       `INSERT INTO users (telegram_id, name, role, is_approved)
-       VALUES ($1, $2, 'customer', true)
-       ON CONFLICT(telegram_id) DO UPDATE SET name = EXCLUDED.name
+       VALUES ($1, $2, $3, true)
+       ON CONFLICT(telegram_id) DO UPDATE SET
+         name = COALESCE(NULLIF(users.name, ''), EXCLUDED.name),
+         role = CASE WHEN EXCLUDED.role = 'admin' THEN 'admin' ELSE users.role END,
+         is_approved = CASE WHEN EXCLUDED.role = 'admin' THEN true ELSE users.is_approved END
        RETURNING *`,
-      [tgUser.id.toString(), tgUser.first_name || 'User']
+      [tgUser.id.toString(), tgUser.first_name || 'User', isAdmin ? 'admin' : 'customer']
     );
     res.json(result.rows[0] || { role: 'customer' });
   } catch(error) { res.status(500).json({ error: error.message }); }
@@ -356,16 +461,84 @@ app.put('/api/me/update', async (req, res) => {
     res.json({ success: true });
   } catch(error) { res.status(500).json({ error: error.message }); }
 });
-app.post('/api/register/shop', async (req, res) => { try { const tgUser = req.tgUser; const { name, shop_name, category_id, phone, address, city_id, latitude, longitude } = req.body; await pool.query(`INSERT INTO users (telegram_id, name, phone, role, is_approved) VALUES ($1,$2,$3,'shop',false) ON CONFLICT(telegram_id) DO UPDATE SET name=EXCLUDED.name, phone=EXCLUDED.phone, role='shop', is_approved=false`,[tgUser.id.toString(), name, phone]); await pool.query(`INSERT INTO shops (owner_id, shop_name, category_id, phone, address, city_id, latitude, longitude) VALUES ((SELECT id FROM users WHERE telegram_id=$1),$2,$3,$4,$5,$6,$7,$8)`,[tgUser.id.toString(), shop_name, category_id, phone, address, city_id, latitude, longitude]); res.status(201).json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
-app.post('/api/register/rider', async (req, res) => { try { const tgUser = req.tgUser; const { name, phone, vehicle_type } = req.body; await pool.query(`INSERT INTO users (telegram_id, name, phone, role, is_approved) VALUES ($1,$2,$3,'rider',false) ON CONFLICT(telegram_id) DO UPDATE SET name=EXCLUDED.name, phone=EXCLUDED.phone, role='rider', is_approved=false`,[tgUser.id.toString(), name, phone]); await pool.query(`INSERT INTO rider_details (user_id, vehicle_type) VALUES ((SELECT id FROM users WHERE telegram_id=$1),$2) ON CONFLICT(user_id) DO UPDATE SET vehicle_type=EXCLUDED.vehicle_type`,[tgUser.id.toString(), vehicle_type||'دراجة']); res.status(201).json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.post('/api/register/shop', async (req, res) => {
+  try {
+    const tgUser = req.tgUser;
+    const { name, shop_name, category_id, phone, address, city_id, latitude, longitude } = req.body;
+    if (!shop_name || !shop_name.trim()) return res.status(400).json({ error: 'اسم المتجر مطلوب' });
+    const existingUser = await getDbUser(tgUser.id);
+    if (existingUser?.role === 'admin') return res.status(403).json({ error: 'Forbidden' });
+    const userRes = await pool.query(
+      `INSERT INTO users (telegram_id, name, phone, role, is_approved) VALUES ($1,$2,$3,'shop',false)
+       ON CONFLICT(telegram_id) DO UPDATE SET
+         name=EXCLUDED.name, phone=EXCLUDED.phone,
+         is_approved = CASE WHEN users.role = 'shop' THEN users.is_approved ELSE false END,
+         role='shop'
+       RETURNING id`,
+      [tgUser.id.toString(), name, phone]
+    );
+    const userId = userRes.rows[0].id;
+    const shop = await pool.query('SELECT id FROM shops WHERE owner_id=$1 ORDER BY id LIMIT 1', [userId]);
+    if (shop.rows[0]) {
+      await pool.query(
+        `UPDATE shops SET shop_name=$1, category_id=$2, phone=$3, address=$4, city_id=$5, latitude=$6, longitude=$7 WHERE id=$8`,
+        [shop_name.trim(), category_id || null, phone, address, city_id || null, latitude, longitude, shop.rows[0].id]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO shops (owner_id, shop_name, category_id, phone, address, city_id, latitude, longitude) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [userId, shop_name.trim(), category_id || null, phone, address, city_id || null, latitude, longitude]
+      );
+    }
+    res.status(201).json({ success: true });
+  } catch(error) { res.status(500).json({ error: error.message }); }
+});
+app.post('/api/register/rider', async (req, res) => {
+  try {
+    const tgUser = req.tgUser;
+    const { name, phone, vehicle_type } = req.body;
+    const existingUser = await getDbUser(tgUser.id);
+    if (existingUser?.role === 'admin') return res.status(403).json({ error: 'Forbidden' });
+    const userRes = await pool.query(
+      `INSERT INTO users (telegram_id, name, phone, role, is_approved) VALUES ($1,$2,$3,'rider',false)
+       ON CONFLICT(telegram_id) DO UPDATE SET
+         name=EXCLUDED.name, phone=EXCLUDED.phone,
+         is_approved = CASE WHEN users.role = 'rider' THEN users.is_approved ELSE false END,
+         role='rider'
+       RETURNING id`,
+      [tgUser.id.toString(), name, phone]
+    );
+    await pool.query(
+      `INSERT INTO rider_details (user_id, vehicle_type) VALUES ($1,$2)
+       ON CONFLICT(user_id) DO UPDATE SET vehicle_type=EXCLUDED.vehicle_type`,
+      [userRes.rows[0].id, vehicle_type || 'دراجة']
+    );
+    res.status(201).json({ success: true });
+  } catch(error) { res.status(500).json({ error: error.message }); }
+});
 app.post('/api/orders', async (req, res) => {
   try {
     const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id);
     if (!dbUser) return res.status(401).json({ error: 'User not found' });
     const { shop_id, items, zone_id, address, city_name, delivery_latitude, delivery_longitude } = req.body;
 
-    const shopQuery = await pool.query('SELECT latitude, longitude FROM shops WHERE id = $1', [shop_id]);
-    if (!shopQuery.rows[0] || !shopQuery.rows[0].latitude || !shopQuery.rows[0].longitude) {
+    if (!shop_id || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'الطلب غير مكتمل' });
+    }
+    for (const item of items) {
+      const qty = Number(item?.quantity);
+      if (!item || !Number.isInteger(Number(item.id)) || !Number.isInteger(qty) || qty < 1 || qty > 100) {
+        return res.status(400).json({ error: 'كمية أو منتج غير صالح' });
+      }
+      item.quantity = qty;
+      item.id = Number(item.id);
+    }
+
+    const shopQuery = await pool.query('SELECT latitude, longitude, is_open FROM shops WHERE id = $1', [shop_id]);
+    if (!shopQuery.rows[0] || !shopQuery.rows[0].is_open) {
+      return res.status(400).json({ error: 'المتجر غير متاح حالياً' });
+    }
+    if (!shopQuery.rows[0].latitude || !shopQuery.rows[0].longitude) {
       return res.status(400).json({ error: 'موقع المتجر غير محدد' });
     }
     const { latitude: shopLat, longitude: shopLng } = shopQuery.rows[0];
@@ -392,9 +565,10 @@ app.post('/api/orders', async (req, res) => {
     const validZoneId = (zone_id && !isNaN(parseInt(zone_id))) ? parseInt(zone_id) : null;
 
     const productIds = items.map(i => i.id);
-    const productsResult = await pool.query(`SELECT id, name, price FROM products WHERE id = ANY($1::int[]) AND shop_id=$2`,[productIds, shop_id]);
+    const productsResult = await pool.query(`SELECT id, name, price FROM products WHERE id = ANY($1::int[]) AND shop_id=$2 AND is_available=true`,[productIds, shop_id]);
     const productsMap = new Map(productsResult.rows.map(p=>[p.id, p]));
-    const frozenItems = items.map(item => { const productId = parseInt(item.id, 10); const p = productsMap.get(productId); if (!p) throw new Error(`المنتج ${item.id} غير موجود`); return { id: p.id, name: p.name, price: p.price, quantity: item.quantity }; });
+    if (productsMap.size !== new Set(productIds).size) return res.status(400).json({ error: 'أحد المنتجات غير متاح' });
+    const frozenItems = items.map(item => { const p = productsMap.get(item.id); if (!p) throw new Error(`المنتج ${item.id} غير موجود`); return { id: p.id, name: p.name, price: p.price, quantity: item.quantity }; });
     const subtotal = frozenItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const total = subtotal + calculatedDeliveryFee;
 
@@ -404,7 +578,7 @@ app.post('/api/orders', async (req, res) => {
       [dbUser.id, shop_id, validZoneId, JSON.stringify(frozenItems), subtotal, calculatedDeliveryFee, total, address, validCityId, delivery_latitude, delivery_longitude]
     );
     const orderId = orderResult.rows[0].id;
-    if (dbUser.chat_id) await bot.api.sendMessage(dbUser.chat_id, `📸 *تم إنشاء الطلب #${orderId}*\n\nالمبلغ الإجمالي: ${total} ل.س (توصيل: ${calculatedDeliveryFee} ل.س)\n\nالرجاء إرسال لقطة شاشة عملية الدفع الآن (كصورة) لتأكيد الطلب.`, { parse_mode: 'Markdown' });
+    if (dbUser.chat_id) await bot.api.sendMessage(dbUser.chat_id, `📸 *تم إنشاء الطلب #${orderId}*\n\nالمبلغ الإجمالي: ${total} ل.س (توصيل: ${calculatedDeliveryFee} ل.س)\n\nالرجاء إرسال لقطة شاشة عملية الدفع الآن (كصورة) لتأكيد الطلب.`, { parse_mode: 'Markdown' }).catch(e => console.error('Order notify error:', e));
 
     const paymentInfo = (SHAM_CASH_NAME && SHAM_CASH_WALLET) ? {
       name: SHAM_CASH_NAME,
@@ -415,7 +589,21 @@ app.post('/api/orders', async (req, res) => {
     res.status(201).json({ order_id: orderId, total, payment: paymentInfo });
   } catch (error) { console.error('/api/orders error:', error); res.status(500).json({ error: error.message }); }
 });
-app.get('/api/me/orders', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); const orders = await pool.query(`SELECT o.*, s.shop_name FROM orders o JOIN shops s ON o.shop_id=s.id WHERE o.customer_id=$1 ORDER BY o.created_at DESC`,[dbUser.id]); res.json(orders.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
+app.get('/api/me/orders', async (req, res) => {
+  try {
+    const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const orders = await pool.query(
+      `SELECT o.id, o.customer_id, o.shop_id, o.zone_id, o.rider_id, o.status, o.items, o.subtotal,
+              o.delivery_fee, o.total_price, o.address, o.city_id, o.delivery_latitude, o.delivery_longitude,
+              o.code_verified, o.pickup_verified, o.created_at, s.shop_name
+       FROM orders o JOIN shops s ON o.shop_id=s.id
+       WHERE o.customer_id=$1 ORDER BY o.created_at DESC`,
+      [dbUser.id]
+    );
+    res.json(orders.rows);
+  } catch(error) { res.status(500).json({ error: error.message }); }
+});
 app.get('/api/shop/orders', async (req, res) => {
   try {
     const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id);
@@ -428,7 +616,10 @@ app.get('/api/shop/orders', async (req, res) => {
       ? `o.status IN ('completed', 'rejected')`
       : `o.status IN ('paid', 'preparing', 'ready_for_pickup', 'delivering')`;
     const orders = await pool.query(
-      `SELECT o.*, u_customer.name as customer_name, u_customer.phone as customer_phone, u_rider.name as rider_name
+      `SELECT o.id, o.customer_id, o.shop_id, o.zone_id, o.rider_id, o.status, o.items, o.subtotal,
+              o.delivery_fee, o.total_price, o.address, o.city_id, o.delivery_latitude, o.delivery_longitude,
+              o.code_verified, o.pickup_verified, o.cancel_reason, o.rider_accepted_at, o.created_at,
+              u_customer.name as customer_name, u_customer.phone as customer_phone, u_rider.name as rider_name
        FROM orders o
        JOIN users u_customer ON o.customer_id = u_customer.id
        LEFT JOIN users u_rider ON o.rider_id = u_rider.id
@@ -450,6 +641,7 @@ app.post('/api/shop/orders/:orderId/verify-pickup', requireAuth, async (req, res
     const { orderId } = req.params;
     const { code } = req.body;
     if (!code) return res.status(400).json({ error: 'الكود مطلوب' });
+    if (!checkOtpRateLimit(`pickup:${orderId}`)) return res.status(429).json({ error: 'محاولات كثيرة، حاول لاحقاً' });
     
     const shopCheck = await pool.query(
       `SELECT o.id FROM orders o 
@@ -476,6 +668,7 @@ app.post('/api/shop/orders/:orderId/verify-pickup', requireAuth, async (req, res
     }
     
     await pool.query(`UPDATE orders SET pickup_verified = true WHERE id = $1`, [orderId]);
+    otpAttempts.delete(`pickup:${orderId}`);
     
     // إشعار السائق بأنه تم تأكيد الاستلام
     if (o.rider_id) {
@@ -500,15 +693,21 @@ app.post('/api/shop/orders/:orderId/status', async (req, res) => {
   try {
     const tgUser = req.tgUser;
     const dbUser = await getDbUser(tgUser.id);
-    if (dbUser?.role !== 'shop') return res.status(403).json({ error: 'Forbidden' });
+    if (dbUser?.role !== 'shop' || !dbUser?.is_approved) return res.status(403).json({ error: 'Forbidden' });
     const { status } = req.body;
     const { orderId } = req.params;
-    
-    await pool.query(
-      `UPDATE orders SET status=$1 WHERE id=$2 AND shop_id=(SELECT id FROM shops WHERE owner_id=$3)`,
-      [status, orderId, dbUser.id]
+    if (!['preparing', 'ready_for_pickup'].includes(status)) {
+      return res.status(400).json({ error: 'حالة الطلب غير صالحة' });
+    }
+
+    const allowedFrom = status === 'preparing' ? ['paid', 'preparing'] : ['paid', 'preparing', 'ready_for_pickup'];
+    const result = await pool.query(
+      `UPDATE orders SET status=$1
+       WHERE id=$2 AND shop_id=(SELECT id FROM shops WHERE owner_id=$3) AND status = ANY($4::text[])`,
+      [status, orderId, dbUser.id, allowedFrom]
     );
-    
+    if (result.rowCount === 0) return res.status(409).json({ error: 'لا يمكن تحديث الطلب في حالته الحالية' });
+
     if (status === 'ready_for_pickup') {
       await notifyRiders(orderId);
     }
@@ -573,11 +772,11 @@ app.get('/api/shop/stats', requireAuth, async (req, res) => {
     const shop = await pool.query('SELECT id FROM shops WHERE owner_id=$1', [dbUser.id]);
     if (!shop.rows[0]) return res.json({ today_orders: 0, today_revenue: 0, active_orders: 0 });
     const shopId = shop.rows[0].id;
-    const today = new Date().toISOString().split('T')[0];
+    const today = damascusToday();
     const stats = await pool.query(`
       SELECT
-        (SELECT COUNT(*) FROM orders WHERE shop_id=$1 AND DATE(created_at)=$2) as today_orders,
-        (SELECT COALESCE(SUM(total_price),0) FROM orders WHERE shop_id=$1 AND DATE(created_at)=$2 AND status='completed') as today_revenue,
+        (SELECT COUNT(*) FROM orders WHERE shop_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date) as today_orders,
+        (SELECT COALESCE(SUM(total_price),0) FROM orders WHERE shop_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date AND status='completed') as today_revenue,
         (SELECT COUNT(*) FROM orders WHERE shop_id=$1 AND status IN ('paid','preparing','ready_for_pickup','delivering')) as active_orders
     `, [shopId, today]);
     res.json(stats.rows[0]);
@@ -590,11 +789,11 @@ app.get('/api/rider/stats', requireAuth, async (req, res) => {
     const tgUser = req.tgUser;
     const dbUser = await getDbUser(tgUser.id);
     if (dbUser?.role !== 'rider') return res.status(403).json({ error: 'Forbidden' });
-    const today = new Date().toISOString().split('T')[0];
+    const today = damascusToday();
     const stats = await pool.query(`
       SELECT
-        (SELECT COUNT(*) FROM orders WHERE rider_id=$1 AND DATE(created_at)=$2 AND status='completed') as today_orders,
-        (SELECT COALESCE(SUM(rider_fee),0) FROM orders WHERE rider_id=$1 AND DATE(created_at)=$2 AND status='completed') as today_earnings,
+        (SELECT COUNT(*) FROM orders WHERE rider_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date AND status='completed') as today_orders,
+        (SELECT COALESCE(SUM(rider_fee),0) FROM orders WHERE rider_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date AND status='completed') as today_earnings,
         (SELECT AVG(rating) FROM ratings WHERE to_user_id=$1) as rating
     `, [dbUser.id, today]);
     res.json(stats.rows[0] || { today_orders: 0, today_earnings: 0, rating: null });
@@ -631,7 +830,9 @@ app.get('/api/rider/available-orders', async (req, res) => {
     if (!isOnline) return res.json([]);
 
     const orders = await pool.query(
-      `SELECT o.*, s.shop_name, s.address as shop_address, s.latitude as shop_lat, s.longitude as shop_lng, c.name as category
+      `SELECT o.id, o.shop_id, o.status, o.items, o.subtotal, o.delivery_fee, o.total_price,
+              o.address, o.city_id, o.delivery_latitude, o.delivery_longitude, o.created_at,
+              s.shop_name, s.address as shop_address, s.latitude as shop_lat, s.longitude as shop_lng, c.name as category
        FROM orders o
        JOIN shops s ON o.shop_id = s.id
        LEFT JOIN shop_categories c ON s.category_id = c.id
@@ -645,11 +846,11 @@ app.post('/api/rider/accept-order', async (req, res) => {
   try {
     const tgUser = req.tgUser;
     const dbUser = await getDbUser(tgUser.id);
-    if (dbUser?.role !== 'rider') return res.status(403).json({ error: 'Forbidden' });
+    if (dbUser?.role !== 'rider' || !dbUser?.is_approved) return res.status(403).json({ error: 'Forbidden' });
     const { order_id } = req.body;
     
-    const customerCode = Math.floor(1000 + Math.random() * 9000).toString();
-    const pickupCode = Math.floor(1000 + Math.random() * 9000).toString();
+    const customerCode = randomInt(1000, 10000).toString();
+    const pickupCode = randomInt(1000, 10000).toString();
     
     const result = await pool.query(
       `UPDATE orders SET 
@@ -681,17 +882,19 @@ app.post('/api/rider/accept-order', async (req, res) => {
         `🔐 *كود تأكيد الاستلام (للمتجر):* \`${pickupCode}\`\n\n` +
         `⚠️ *لا تعطِ الكود للسائق إلا بعد أن تستلم الطلب فعلياً.*`,
         { parse_mode: 'Markdown' }
-      );
+      ).catch(e => console.error('Shop owner notify error:', e));
     }
     
-    await bot.api.sendMessage(
-      dbUser.chat_id,
-      `✅ *تم قبول الطلب #${order_id}*\n\n` +
-      `🔐 *كود التأكيد (للعميل):* \`${customerCode}\`\n\n` +
-      `📍 الرجاء مشاركة موقعك المباشر.\n\n` +
-      `⚠️ *لا تشارك الكود مع العميل قبل استلام الطلب.*`,
-      { parse_mode: 'Markdown' }
-    );
+    if (dbUser.chat_id) {
+      await bot.api.sendMessage(
+        dbUser.chat_id,
+        `✅ *تم قبول الطلب #${order_id}*\n\n` +
+        `🔐 *كود التأكيد (للعميل):* \`${customerCode}\`\n\n` +
+        `📍 الرجاء مشاركة موقعك المباشر.\n\n` +
+        `⚠️ *لا تشارك الكود مع العميل قبل استلام الطلب.*`,
+        { parse_mode: 'Markdown' }
+      ).catch(e => console.error('Rider notify error:', e));
+    }
     
     res.json({ success: true, confirmation_code: customerCode });
   } catch (error) { res.status(500).json({ error: error.message }); }
@@ -718,16 +921,32 @@ app.post('/api/rider/complete-order', async (req, res) => {
     if (order.rowCount === 0) return res.status(400).json({ error: 'Invalid order' });
     const o = order.rows[0];
     if (!o.code_verified) return res.status(400).json({ error: 'لم يتم تأكيد الكود من قبل الزبون بعد' });
-    await pool.query(`UPDATE orders SET status='completed' WHERE id=$1`, [order_id]);
+    if (!o.pickup_verified) return res.status(400).json({ error: 'لم يتم تأكيد استلام الطلب من المتجر بعد' });
     const platformCommission = PLATFORM_FIXED_FEE;
     const shopNet = o.subtotal;
     const riderFee = Math.max(o.delivery_fee - platformCommission, 0);
-    await pool.query(`UPDATE orders SET platform_commission=$1, shop_net=$2, rider_fee=$3 WHERE id=$4`, [platformCommission, shopNet, riderFee, order_id]);
-    await pool.query(`INSERT INTO financial_transactions (order_id, transaction_type, amount) VALUES ($1,'platform_fee',$2),($1,'shop_payout',$3),($1,'rider_payout',$4)`, [order_id, platformCommission, shopNet, riderFee]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query(
+        `UPDATE orders SET status='completed', platform_commission=$1, shop_net=$2, rider_fee=$3
+         WHERE id=$4 AND status='delivering' AND code_verified=true AND pickup_verified=true RETURNING id`,
+        [platformCommission, shopNet, riderFee, order_id]
+      );
+      if (updated.rowCount === 0) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'تم تحديث الطلب مسبقاً' }); }
+      await client.query(
+        `INSERT INTO financial_transactions (order_id, transaction_type, amount) VALUES ($1,'platform_fee',$2),($1,'shop_payout',$3),($1,'rider_payout',$4)`,
+        [order_id, platformCommission, shopNet, riderFee]
+      );
+      await client.query('COMMIT');
+    } catch (txError) {
+      await client.query('ROLLBACK');
+      throw txError;
+    } finally { client.release(); }
     await notifyCustomer(order_id, 'completed');
     await notifyAdmin(order_id, 'completed');
     const shopOwner = await pool.query(`SELECT u.chat_id FROM users u JOIN shops s ON u.id = s.owner_id WHERE s.id = (SELECT shop_id FROM orders WHERE id = $1)`, [order_id]);
-    if (shopOwner.rows[0]?.chat_id) { await bot.api.sendMessage(shopOwner.rows[0].chat_id, `✅ *تم توصيل الطلب #${order_id} بنجاح*\nصافي المبلغ المستحق لك: ${shopNet} ل.س`, { parse_mode: 'Markdown' }); }
+    if (shopOwner.rows[0]?.chat_id) { await bot.api.sendMessage(shopOwner.rows[0].chat_id, `✅ *تم توصيل الطلب #${order_id} بنجاح*\nصافي المبلغ المستحق لك: ${shopNet} ل.س`, { parse_mode: 'Markdown' }).catch(e => console.error('Shop complete notify error:', e)); }
     res.json({ success: true });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
@@ -752,11 +971,11 @@ app.get('/api/admin/stats', requireAuth, async (req, res) => {
     const tgUser = req.tgUser;
     const dbUser = await getDbUser(tgUser.id);
     if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-    const today = new Date().toISOString().split('T')[0];
+    const today = damascusToday();
     const stats = await pool.query(`
       SELECT
-        (SELECT COUNT(*) FROM orders WHERE DATE(created_at) = $1) as today_orders,
-        (SELECT COALESCE(SUM(total_price),0) FROM orders WHERE DATE(created_at) = $1 AND status = 'completed') as today_revenue,
+        (SELECT COUNT(*) FROM orders WHERE (created_at AT TIME ZONE 'Asia/Damascus')::date = $1::date) as today_orders,
+        (SELECT COALESCE(SUM(total_price),0) FROM orders WHERE (created_at AT TIME ZONE 'Asia/Damascus')::date = $1::date AND status = 'completed') as today_revenue,
         (SELECT COUNT(*) FROM users WHERE role = 'shop' AND is_approved = false) as pending_shops,
         (SELECT COUNT(*) FROM users WHERE role = 'rider' AND is_approved = false) as pending_riders
     `, [today]);
@@ -801,7 +1020,7 @@ app.get('/api/admin/orders/:orderId/screenshot', requireAuth, async (req, res) =
       return res.status(502).json({ error: 'Failed to fetch image from Telegram' });
     }
 
-    const buffer = await response.buffer();
+    const buffer = Buffer.from(await response.arrayBuffer());
     const contentType = response.headers.get('content-type') || 'image/jpeg';
 
     res.setHeader('Content-Type', contentType);
@@ -869,13 +1088,30 @@ app.post('/api/admin/zones', async (req, res) => { try { const tgUser = req.tgUs
 app.put('/api/admin/zones/:zoneId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { zoneId } = req.params; const { city_id, zone_name, base_fee, is_active } = req.body; await pool.query('UPDATE delivery_zones SET city_id=$1, zone_name=$2, base_fee=$3, is_active=$4 WHERE id=$5', [city_id, zone_name, base_fee, is_active, zoneId]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.delete('/api/admin/zones/:zoneId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { zoneId } = req.params; await pool.query('DELETE FROM delivery_zones WHERE id=$1', [zoneId]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/admin/completed-orders', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { startDate, endDate, city_id } = req.query; let query = `SELECT o.id, o.total_price, o.platform_commission, o.shop_net, o.rider_fee, u_customer.name as customer_name, u_shop.name as shop_name, u_rider.name as rider_name, o.created_at FROM orders o JOIN users u_customer ON o.customer_id = u_customer.id JOIN shops s ON o.shop_id = s.id JOIN users u_shop ON s.owner_id = u_shop.id LEFT JOIN users u_rider ON o.rider_id = u_rider.id WHERE o.status = 'completed'`; const params = []; let paramIndex = 1; if (startDate && endDate) { query += ` AND o.created_at >= $${paramIndex} AND o.created_at <= $${paramIndex+1}`; params.push(startDate, endDate); paramIndex += 2; } if (city_id) { query += ` AND o.city_id = $${paramIndex}`; params.push(city_id); } query += ` ORDER BY o.created_at DESC`; const result = await pool.query(query, params); res.json(result.rows); } catch(error) { res.status(500).json({ error: error.message }); } });
-app.get('/api/shops/:shopId/ratings', async (req, res) => { try { const { shopId } = req.params; const result = await pool.query(`SELECT AVG(rating) as average, COUNT(*) as count FROM ratings WHERE to_user_id = (SELECT owner_id FROM shops WHERE id = $1)`, [shopId]); res.json({ average: parseFloat(result.rows[0].average) || 0, count: parseInt(result.rows[0].count) || 0 }); } catch (error) { res.status(500).json({ error: error.message }); } });
-app.post('/api/orders/:orderId/rate', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); const { orderId } = req.params; const { rating, comment, target } = req.body; const order = await pool.query('SELECT shop_id, rider_id FROM orders WHERE id = $1 AND customer_id = $2', [orderId, dbUser.id]); if (!order.rows[0]) return res.status(403).json({ error: 'Order not found or not yours' }); let toUserId = null; if (target === 'shop') { const shop = await pool.query('SELECT owner_id FROM shops WHERE id = $1', [order.rows[0].shop_id]); toUserId = shop.rows[0]?.owner_id; } else if (target === 'rider') { toUserId = order.rows[0].rider_id; } if (!toUserId) return res.status(400).json({ error: 'Invalid target' }); await pool.query(`INSERT INTO ratings (order_id, from_user_id, to_user_id, rating, comment) VALUES ($1, $2, $3, $4, $5)`, [orderId, dbUser.id, toUserId, rating, comment]); res.json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
+app.post('/api/orders/:orderId/rate', async (req, res) => {
+  try {
+    const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const { orderId } = req.params; const { rating, target } = req.body;
+    const comment = typeof req.body.comment === 'string' ? req.body.comment.slice(0, 500) : null;
+    const ratingNum = Number(rating);
+    if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) return res.status(400).json({ error: 'التقييم يجب أن يكون من 1 إلى 5' });
+    const order = await pool.query('SELECT shop_id, rider_id, status FROM orders WHERE id = $1 AND customer_id = $2', [orderId, dbUser.id]);
+    if (!order.rows[0]) return res.status(403).json({ error: 'Order not found or not yours' });
+    if (order.rows[0].status !== 'completed') return res.status(400).json({ error: 'يمكن التقييم بعد اكتمال الطلب فقط' });
+    let toUserId = null;
+    if (target === 'shop') { const shop = await pool.query('SELECT owner_id FROM shops WHERE id = $1', [order.rows[0].shop_id]); toUserId = shop.rows[0]?.owner_id; }
+    else if (target === 'rider') { toUserId = order.rows[0].rider_id; }
+    if (!toUserId) return res.status(400).json({ error: 'Invalid target' });
+    const existing = await pool.query('SELECT id FROM ratings WHERE order_id=$1 AND from_user_id=$2 AND to_user_id=$3', [orderId, dbUser.id, toUserId]);
+    if (existing.rows[0]) return res.status(409).json({ error: 'تم تقييم هذا الطلب مسبقاً' });
+    await pool.query(`INSERT INTO ratings (order_id, from_user_id, to_user_id, rating, comment) VALUES ($1, $2, $3, $4, $5)`, [orderId, dbUser.id, toUserId, ratingNum, comment]);
+    res.json({ success: true });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
 app.get('/api/admin/ratings', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const ratings = await pool.query(`SELECT r.*, u_from.name as from_name, u_to.name as to_name, o.id as order_id FROM ratings r JOIN users u_from ON r.from_user_id = u_from.id JOIN users u_to ON r.to_user_id = u_to.id JOIN orders o ON r.order_id = o.id ORDER BY r.created_at DESC`); res.json(ratings.rows); } catch (error) { res.status(500).json({ error: error.message }); } });
 app.delete('/api/admin/ratings/:ratingId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { ratingId } = req.params; await pool.query('DELETE FROM ratings WHERE id = $1', [ratingId]); res.json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
 app.post('/api/orders/:orderId/cancel', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); const { orderId } = req.params; const order = await pool.query('SELECT status FROM orders WHERE id=$1 AND customer_id=$2', [orderId, dbUser.id]); if (!order.rows[0]) return res.status(404).json({ error: 'Order not found' }); if (!['verifying', 'pending'].includes(order.rows[0].status)) { return res.status(400).json({ error: 'لا يمكن إلغاء الطلب في هذه المرحلة' }); } await pool.query('UPDATE orders SET status=$1 WHERE id=$2', ['rejected', orderId]); res.json({ success: true }); } catch(error) { res.status(500).json({ error: error.message }); } });
-app.get('/api/cron/cleanup-stuck-orders', async (req, res) => { try { const auth = req.headers['authorization']; if (auth !== `Bearer ${CRON_SECRET}`) return res.status(401).json({ error: 'Unauthorized' }); const result = await pool.query(`UPDATE orders SET status = 'paid' WHERE status = 'ready_for_pickup' AND created_at < NOW() - INTERVAL '30 minutes'`); res.json({ success: true, updated: result.rowCount }); } catch(error) { res.status(500).json({ error: error.message }); } });
-
 // ========== SUPPORT CHAT ==========
 app.post('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const { message } = req.body; if (!message || !message.trim()) return res.status(400).json({ error: 'Message required' }); await pool.query(`INSERT INTO support_messages (user_id, message, is_from_admin) VALUES ($1, $2, false)`, [dbUser.id, message.trim()]); res.status(201).json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
 app.get('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const messages = await pool.query(`SELECT m.*, u.name as user_name, u.role as user_role, a.name as admin_name FROM support_messages m JOIN users u ON m.user_id = u.id LEFT JOIN users a ON m.admin_id = a.id WHERE m.user_id = $1 ORDER BY m.created_at ASC`, [dbUser.id]); res.json(messages.rows); } catch (error) { res.status(500).json({ error: error.message }); } });
@@ -885,3 +1121,8 @@ app.post('/api/admin/support/messages/:userId', requireAuth, async (req, res) =>
 
 app.get('/', (req, res) => res.send('🦅 شاهين API is running.'));
 export default app;
+
+const PORT = process.env.PORT || 3000;
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => console.log(`🦅 شغّال على المنفذ ${PORT}`));
+}

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <title>شاهين | تسجيل متجر</title>
+  <script src="config.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -33,7 +34,7 @@
 </form></div>
 <script>
 const tg=Telegram.WebApp;tg.ready();tg.BackButton.show();tg.BackButton.onClick(()=>history.back());
-const API='https://delivery-dragon.vercel.app';
+const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
 function getLocation(){ navigator.geolocation.getCurrentPosition(p=>{ document.getElementById('lat').value=p.coords.latitude; document.getElementById('lng').value=p.coords.longitude; tg.showAlert('✅ تم تحديد الموقع'); }); }
 (async function load(){ const [cats,cities]=await Promise.all([fetch(`${API}/api/categories`),fetch(`${API}/api/cities`)]); const c=await cats.json(), ci=await cities.json(); const cs=document.getElementById('cat'), cis=document.getElementById('city'); c.forEach(x=>cs.add(new Option(x.name,x.id))); ci.forEach(x=>cis.add(new Option(x.name,x.id))); })();
 document.getElementById('f').onsubmit=async e=>{ e.preventDefault(); const d={ name:document.getElementById('name').value, shop_name:document.getElementById('shop').value, phone:document.getElementById('phone').value, address:document.getElementById('addr').value, city_id:document.getElementById('city').value, category_id:document.getElementById('cat').value, latitude:document.getElementById('lat').value, longitude:document.getElementById('lng').value }; tg.MainButton.showProgress(); try{ const r=await fetch(`${API}/api/register/shop`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify(d)}); if(!r.ok) throw new Error((await r.json()).error); tg.showAlert('✅ تم تقديم الطلب!'); tg.close(); }catch(e){ tg.MainButton.hideProgress(); tg.showAlert('❌ '+e.message); } };
