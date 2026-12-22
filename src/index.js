@@ -488,18 +488,6 @@ app.get('/api/cron/cleanup-stuck-orders', async (req, res) => {
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
 
-app.post('/api/cron/apply-refund-migration', async (req, res) => {
-  try {
-    if (req.headers['authorization'] !== `Bearer ${CRON_SECRET}`) return res.status(401).json({ error: 'Unauthorized' });
-    await pool.query(`ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_status_check`);
-    await pool.query(`ALTER TABLE public.orders ADD CONSTRAINT orders_status_check CHECK (status IN ('verifying','pending','paid','preparing','ready_for_pickup','delivering','completed','rejected','refunded'))`);
-    await pool.query(`ALTER TABLE public.financial_transactions DROP CONSTRAINT IF EXISTS financial_transactions_transaction_type_check`);
-    await pool.query(`ALTER TABLE public.financial_transactions ADD CONSTRAINT financial_transactions_transaction_type_check CHECK (transaction_type IN ('shop_payout','rider_payout','platform_fee','refund'))`);
-    const constraints = await pool.query(`SELECT conname, pg_get_constraintdef(oid) as def FROM pg_constraint WHERE conrelid IN ('orders'::regclass,'financial_transactions'::regclass) AND contype='c'`);
-    res.json({ success: true, constraints: constraints.rows });
-  } catch (error) { res.status(500).json({ error: error.message }); }
-});
-
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
