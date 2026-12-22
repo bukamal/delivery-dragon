@@ -362,6 +362,7 @@
       margin: 16px 0;
     }
   </style>
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
 <div class="admin-layout">
@@ -378,6 +379,7 @@
       <a href="#" class="sidebar-link" data-page="cities"><i data-lucide="map-pin"></i> المدن</a>
       <a href="#" class="sidebar-link" data-page="zones"><i data-lucide="layers"></i> المناطق</a>
       <a href="#" class="sidebar-link" data-page="finance"><i data-lucide="dollar-sign"></i><span>المالية</span></a>
+      <a href="#" class="sidebar-link" data-page="pricing"><i data-lucide="sliders-horizontal"></i><span>تسعير التوصيل</span></a>
       <a href="#" class="sidebar-link" data-page="reports"><i data-lucide="bar-chart"></i><span>التقارير</span></a>
       <a href="#" class="sidebar-link" data-page="ratings"><i data-lucide="star"></i><span>التقييمات</span></a>
       <a href="#" class="sidebar-link" data-page="support"><i data-lucide="message-circle"></i><span>الدعم</span></a>
@@ -465,6 +467,7 @@
       case 'cities': await loadCities(); break;
       case 'zones': await loadZones(); break;
       case 'finance': await loadFinance(); break;
+      case 'pricing': await loadPricing(); break;
       case 'reports': await loadCompletedOrders(); break;
       case 'ratings': await loadRatings(); break;
       case 'support': await loadSupportUsers(); break;
@@ -533,7 +536,7 @@
           🏪 ${x.shop_name}<br>
           💰 ${x.total_price} ل.س
           <div class="flex" style="margin-top:16px; flex-wrap: wrap; gap: 8px;">
-              <button class="btn" onclick="approveOrder(${x.id})">✅ قبول</button>
+              <button class="btn" onclick="approveOrder(${x.id})">تأكيد استلام الدفع</button>
               <button class="btn btn-danger" onclick="rejectOrder(${x.id})">❌ رفض</button>
               <button class="btn btn-outline" onclick="viewScreenshot(${x.id})">📷 عرض الإيصال</button>
           </div>
@@ -543,12 +546,19 @@
     contentArea.innerHTML = html;
   }
   window.approveOrder = async (id) => {
-    await fetch(`${API}/api/admin/orders/${id}/approve`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
-    loadPendingOrders();
+    tg.showConfirm('هل تحققت من وصول المبلغ إلى المحفظة؟ صورة الإيصال وحدها لا تؤكد التحويل.', async confirmed => {
+      if (!confirmed) return;
+      try {
+        await window.requestJson(`${API}/api/admin/orders/${id}/approve`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
+        await loadPendingOrders();
+      } catch (error) { tg.showAlert(error.message); }
+    });
   };
   window.rejectOrder = async (id) => {
-    await fetch(`${API}/api/admin/orders/${id}/reject`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
-    loadPendingOrders();
+    try {
+      await window.requestJson(`${API}/api/admin/orders/${id}/reject`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
+      await loadPendingOrders();
+    } catch (error) { tg.showAlert(error.message); }
   };
   // دالة عرض الإيصال - تظهر الصورة في نافذة منبثقة دائمًا مع خيار فتحها في نافذة جديدة
   window.viewScreenshot = async (orderId) => {
@@ -746,6 +756,40 @@
       loadZones();
     });
   };
+
+  async function loadPricing() {
+    contentArea.innerHTML = `<section class="pricing-intro"><span class="eyebrow">إدارة التشغيل</span><h2>تسعير واضح. مستحقات محفوظة.</h2><p>اضبط تكلفة التوصيل وعمولة المنصة. يسري التغيير على الطلبات الجديدة فقط.</p></section>
+      <form id="pricingForm" class="card pricing-form">
+        <label>سعر الكيلومتر <small>ليرة سورية / كم</small><input required id="price_per_km" type="number" min="0" max="10000000" step="0.01" inputmode="decimal"></label>
+        <label>الحد الأدنى للتوصيل <small>ليرة سورية</small><input required id="minimum_delivery_fee" type="number" min="0" max="10000000" step="0.01" inputmode="decimal"></label>
+        <label>عمولة المنصة من أجرة التوصيل <small>ليرة سورية / طلب</small><input required id="platform_fee" type="number" min="0" max="10000000" step="0.01" inputmode="decimal"></label>
+        <aside class="pricing-preview"><strong>كيف تُحسب المستحقات؟</strong><p>التوصيل = الأكبر بين الحد الأدنى والمسافة × سعر الكيلومتر. المبلغ يُقرّب لأعلى إلى أقرب ليرة.</p><p>المتجر يستحق قيمة المنتجات، والسائق يستحق أجرة التوصيل ناقص عمولة المنصة.</p><p>رسوم المناطق لا تدخل في هذه المعادلة حالياً.</p><output id="pricingPreview"></output></aside>
+        <p id="pricingMessage" role="status" aria-live="polite"></p><button class="btn btn-primary" type="submit" id="savePricing" disabled>حفظ التسعير</button>
+      </form>`;
+    const fields = ['price_per_km','minimum_delivery_fee','platform_fee'];
+    const message = document.getElementById('pricingMessage');
+    const button = document.getElementById('savePricing');
+    const values = () => Object.fromEntries(fields.map(key => [key, Number(document.getElementById(key).value)]));
+    const preview = () => {
+      const p = values();
+      const fee = Math.ceil(Math.max(5*p.price_per_km,p.minimum_delivery_fee));
+      document.getElementById('pricingPreview').textContent = p.platform_fee > p.minimum_delivery_fee ? 'يلزم أن تكون العمولة أقل من الحد الأدنى للتوصيل أو مساوية له.' : `مثال لمسافة 5 كم: التوصيل ${fee.toLocaleString('ar')} ل.س • السائق ${(fee-p.platform_fee).toLocaleString('ar')} ل.س`;
+    };
+    try {
+      const p = await window.requestJson(`${API}/api/admin/pricing`, {headers:{'X-Telegram-Init-Data':tg.initData}});
+      fields.forEach(key => { document.getElementById(key).value = p[key]; document.getElementById(key).oninput = preview; });
+      button.disabled = false;
+      preview();
+    } catch (error) { message.textContent = error.message; }
+    document.getElementById('pricingForm').onsubmit = async event => {
+      event.preventDefault(); button.disabled = true; message.textContent = 'جارٍ الحفظ…';
+      try {
+        await window.requestJson(`${API}/api/admin/pricing`, {method:'PUT',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify(values())});
+        message.textContent = 'تم حفظ التسعير للطلبات الجديدة بنجاح';
+      } catch (error) { message.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+  }
 
   async function loadFinance() {
     const r = await fetch(`${API}/api/admin/finance`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
