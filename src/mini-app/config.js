@@ -35,6 +35,31 @@ window.confirmAction = function (message, callback) {
   setTimeout(() => ok.focus(), 0);
 };
 
+window.statusLabel = function (status) {
+  const labels = {
+    verifying: 'بانتظار إرسال الدفع', pending: 'بانتظار مراجعة الدفع', paid: 'مدفوع',
+    preparing: 'قيد التحضير', ready_for_pickup: 'جاهز للتوصيل', delivering: 'قيد التوصيل',
+    completed: 'مكتمل', rejected: 'مرفوض', refunded: 'مسترد'
+  };
+  return labels[status] || status;
+};
+
+window.formatMoney = function (value) {
+  const amount = Number(value || 0);
+  return (Number.isFinite(amount) ? amount.toLocaleString('ar-SY') : String(value ?? '')) + ' ل.س';
+};
+
+window.showToast = function (message, type = '') {
+  document.querySelectorAll('.shahin-toast').forEach(el => el.remove());
+  const toast = document.createElement('div');
+  toast.className = 'shahin-toast ' + type;
+  toast.setAttribute('role', 'status');
+  toast.textContent = String(message);
+  document.body.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add('show'));
+  setTimeout(() => { toast.classList.remove('show'); setTimeout(() => toast.remove(), 250); }, 2600);
+};
+
 window.showAlertMessage = function (message) {
   const webApp = window.Telegram?.WebApp;
   if (webApp && typeof webApp.showAlert === 'function') {

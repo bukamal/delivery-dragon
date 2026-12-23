@@ -137,7 +137,7 @@
         <div class="kpi-card"><div class="kpi-value">${stats.today_revenue||0} ل.س</div><div>إيرادات اليوم</div></div>
         <div class="kpi-card"><div class="kpi-value">${stats.active_orders||0}</div><div>طلبات نشطة</div></div>
       </div>
-      <div class="card"><h3>آخر الطلبات</h3>${orders.length ? orders.slice(0,5).map(o=>`<div class="flex-between"><span>#${Number(o.id)} - ${window.escapeHtml(o.customer_name)}</span><span class="status-badge status-${window.escapeHtml(o.status)}">${window.escapeHtml(o.status)}</span></div>`).join('') : '<p>لا توجد طلبات نشطة</p>'}</div>`;
+      <div class="card"><h3>آخر الطلبات</h3>${orders.length ? orders.slice(0,5).map(o=>`<div class="flex-between" style="padding:8px 0;"><span>#${Number(o.id)} - ${window.escapeHtml(o.customer_name)}</span><span class="status-badge status-${window.escapeHtml(o.status)}">${window.escapeHtml(window.statusLabel(o.status))}</span></div>`).join('') : '<p>لا توجد طلبات نشطة</p>'}</div>`;
     } catch(e) {
       contentArea.innerHTML = `<div class="error-message">❌ ${window.escapeHtml(e.message)}</div>`;
     }
@@ -159,7 +159,7 @@
           const isDelivering = o.status === 'delivering';
           const pickupVerified = o.pickup_verified;
           
-          html += `<div class="order-card"><div class="order-header" onclick="this.nextElementSibling.classList.toggle('open')"><div><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.customer_name)}</div><span class="status-badge status-${window.escapeHtml(o.status)}">${window.escapeHtml(o.status)}</span></div>
+          html += `<div class="order-card"><div class="order-header" onclick="this.nextElementSibling.classList.toggle('open')"><div><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.customer_name)}</div><span class="status-badge status-${window.escapeHtml(o.status)}">${window.escapeHtml(window.statusLabel(o.status))}</span></div>
             <div class="order-details">
               <p>📦 ${itemsText}</p>
               <p>💰 ${window.escapeHtml(o.total_price)} ل.س</p>
