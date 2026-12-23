@@ -975,47 +975,71 @@
 
   let selectedSupportUserId = null;
   async function loadSupportUsers() {
-    const res = await fetch(`${API}/api/admin/support/users`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const users = await res.json();
-    let html = '<div style="display:flex; gap:16px; height:80vh;">';
-    html += '<div style="width:35%; border-left:1px solid rgba(0,0,0,0.05); padding-left:8px; overflow-y:auto;">';
-    users.forEach(u => {
-      html += `<div class="card" style="cursor:pointer;" onclick="selectSupportUser(${Number(u.id)})"><b>${window.escapeHtml(u.name)}</b> (${window.escapeHtml(u.role)})<br>${u.unread_count > 0 ? '<span class="badge badge-warning">' + Number(u.unread_count) + ' جديد</span>' : ''}<div style="font-size:0.8rem;">${window.escapeHtml(u.phone || '')}</div></div>`;
-    });
-    html += '</div><div style="width:65%;" id="supportChatArea"><p class="empty-state" style="padding:40px;">اختر محادثة من القائمة</p></div></div>';
-    contentArea.innerHTML = html;
-    refreshIcons();
+    try {
+      const users = await window.requestJson(`${API}/api/admin/support/users`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      let html = '<div class="support-layout"><div class="support-list-panel" id="supportUsersList">';
+      if (!users.length) html += '<p class="empty-state">لا توجد محادثات دعم بعد</p>';
+      users.forEach(u => {
+        const roleLabel = u.role === 'shop' ? 'متجر' : u.role === 'rider' ? 'سائق' : 'عميل';
+        const initial = String(u.name || '؟').trim().charAt(0) || '؟';
+        html += `<div class="support-list-item ${selectedSupportUserId === u.id ? 'active' : ''}" onclick="selectSupportUser(${Number(u.id)})">
+          <span class="support-avatar">${window.escapeHtml(initial)}</span>
+          <span class="support-list-meta"><b>${window.escapeHtml(u.name || 'مستخدم')}</b><small>${window.escapeHtml(roleLabel)} • ${window.escapeHtml(u.phone || '')}</small></span>
+          ${u.unread_count > 0 ? '<span class="badge badge-warning">' + Number(u.unread_count) + ' جديد</span>' : ''}
+        </div>`;
+      });
+      html += '</div><div class="support-chat-panel" id="supportChatArea"><p class="empty-state" style="padding:40px;">اختر محادثة من القائمة</p></div></div>';
+      contentArea.innerHTML = html;
+      if (selectedSupportUserId) await loadSupportChat(selectedSupportUserId);
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.selectSupportUser = async (userId) => {
     selectedSupportUserId = userId;
-    await loadSupportChat(userId);
+    await loadSupportUsers();
   };
   async function loadSupportChat(userId) {
     const area = document.getElementById('supportChatArea');
-    area.innerHTML = '<div class="skeleton" style="height:100px;"></div>';
-    const res = await fetch(`${API}/api/admin/support/messages/${userId}`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const messages = await res.json();
-    let html = `<div class="chat-messages">`;
-    messages.forEach(m => {
-      const isAdmin = m.is_from_admin;
-      html += `<div class="chat-bubble ${isAdmin ? 'admin' : 'user'}"><div style="font-size:0.7rem; opacity:0.8;">${isAdmin ? 'الدعم' : window.escapeHtml(m.user_name)} - ${new Date(m.created_at).toLocaleTimeString('ar-SY')}</div>${window.escapeHtml(m.message)}</div>`;
-    });
-    html += `</div><div class="chat-input-area"><input type="text" id="adminReplyInput" placeholder="اكتب رداً..."><button class="btn" onclick="sendAdminReply(${userId})">إرسال</button></div>`;
-    area.innerHTML = html;
-    refreshIcons();
+    if (!area) return;
+    area.innerHTML = '<div class="skeleton" style="height:100px;margin:16px;"></div>';
+    try {
+      const messages = await window.requestJson(`${API}/api/admin/support/messages/${userId}`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      const name = messages[0]?.user_name || 'المحادثة';
+      let html = `<div class="chat-head"><div><span class="eyebrow">محادثة الدعم</span><strong>${window.escapeHtml(name)}</strong></div></div><div class="chat-messages" id="adminChatMessages">`;
+      if (!messages.length) html += '<div class="empty-state">لا توجد رسائل بعد، ابدأ الرد على العميل</div>';
+      messages.forEach(m => {
+        const isAdmin = m.is_from_admin;
+        const sender = isAdmin ? (m.admin_name || 'الدعم') : (m.user_name || 'المستخدم');
+        const time = new Date(m.created_at).toLocaleTimeString('ar-SY', { hour: '2-digit', minute: '2-digit' });
+        html += `<div class="chat-bubble ${isAdmin ? 'own' : 'other'}"><div class="chat-meta"><span>${window.escapeHtml(sender)}</span><span>•</span><span>${time}</span></div><div class="chat-text">${window.escapeHtml(m.message)}</div></div>`;
+      });
+      html += `</div><div class="chat-input-area"><input type="text" id="adminReplyInput" placeholder="اكتب رداً..." autocomplete="off"><button type="button" onclick="sendAdminReply(${Number(userId)})">إرسال</button></div>`;
+      area.innerHTML = html;
+      const scroller = document.getElementById('adminChatMessages');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const replyInput = document.getElementById('adminReplyInput');
+      if (replyInput) replyInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); window.sendAdminReply(userId); }
+      });
+      refreshIcons();
+    } catch (error) { area.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.sendAdminReply = async (userId) => {
     const input = document.getElementById('adminReplyInput');
-    const message = input.value.trim();
+    const message = input?.value.trim();
     if (!message) return;
-    await fetch(`${API}/api/admin/support/messages/${userId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
-      body: JSON.stringify({ message })
-    });
-    input.value = '';
-    await loadSupportChat(userId);
-    await loadSupportUsers();
+    const button = document.querySelector('#supportChatArea .chat-input-area button');
+    if (button) button.disabled = true;
+    try {
+      await window.requestJson(`${API}/api/admin/support/messages/${userId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ message })
+      });
+      if (input) input.value = '';
+      await loadSupportUsers();
+    } catch (error) { window.showAlertMessage(error.message); }
+    finally { if (button) button.disabled = false; }
   };
 
   loadDashboard();
