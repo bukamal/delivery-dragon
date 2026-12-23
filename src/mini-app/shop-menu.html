@@ -58,10 +58,9 @@
 <div class="bottom-bar">
   <div><b id="bottomShopName"></b><br><span id="bottomShopRating"></span></div>
   <div class="cart-info">
-    <i data-lucide="shopping-cart"></i>
-    <span>السلة</span>
-    <span class="cart-badge" id="cartCount">0</span>
-    <button class="cart-btn" id="viewCartBtn" style="background:transparent; border:1px solid #e67e22; color:#e67e22; padding:10px 20px; border-radius:60px;">عرض</button>
+    <span class="cart-icon-wrap"><i data-lucide="shopping-cart"></i></span>
+    <div><b>السلة (<span id="cartCount">0</span>)</b><br><small id="cartTotal">0 ل.س</small></div>
+    <button class="cart-btn" id="viewCartBtn">عرض السلة</button>
   </div>
 </div>
 <script>
@@ -74,7 +73,12 @@
   document.getElementById('bottomShopName').innerText = shopName;
   let cart = JSON.parse(localStorage.getItem('dragon_cart')) || [];
 
-  function updateCartCount() { document.getElementById('cartCount').innerText = cart.reduce((s,i)=>s+i.quantity,0); }
+  function updateCartCount() {
+    document.getElementById('cartCount').innerText = cart.reduce((s,i)=>s+i.quantity,0);
+    const total = cart.reduce((s,i)=>s+(Number(i.price)||0)*(Number(i.quantity)||0),0);
+    const totalEl = document.getElementById('cartTotal');
+    if (totalEl) totalEl.innerText = window.formatMoney(total);
+  }
   document.getElementById('viewCartBtn').onclick = () => location.href = 'cart.html';
 
   async function loadMenu() {

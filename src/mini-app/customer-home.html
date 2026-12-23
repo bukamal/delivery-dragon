@@ -57,7 +57,10 @@
   </div>
 </div>
 <div class="cart-bar">
-  <span><i data-lucide="shopping-cart"></i> السلة (<span id="cartCount">0</span>)</span>
+  <div class="cart-info">
+    <span class="cart-icon-wrap"><i data-lucide="shopping-cart"></i></span>
+    <div><b>السلة (<span id="cartCount">0</span>)</b><br><small id="cartTotal">0 ل.س</small></div>
+  </div>
   <button class="cart-btn" id="viewCartBtn">عرض السلة</button>
 </div>
 <script>
@@ -71,7 +74,12 @@
   const container = document.getElementById('pullContainer');
   const indicator = document.getElementById('pullIndicator');
 
-  function updateCartCount() { document.getElementById('cartCount').innerText = cart.reduce((s,i)=>s+i.quantity,0); }
+  function updateCartCount() {
+    document.getElementById('cartCount').innerText = cart.reduce((s,i)=>s+i.quantity,0);
+    const total = cart.reduce((s,i)=>s+(Number(i.price)||0)*(Number(i.quantity)||0),0);
+    const totalEl = document.getElementById('cartTotal');
+    if (totalEl) totalEl.innerText = window.formatMoney(total);
+  }
   async function loadCategories() { const r = await fetch(`${API}/api/categories`); categories = await r.json(); renderCategoryFilters(); }
   function renderCategoryFilters() {
     const cont = document.getElementById('categoryFilter');
