@@ -16,6 +16,7 @@ app.use(helmet({
     directives: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'", "'unsafe-inline'", "https://telegram.org", "https://unpkg.com"],
+      scriptSrcAttr: ["'unsafe-inline'"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       imgSrc: ["'self'", "data:", "https:"],
@@ -1014,6 +1015,15 @@ app.put('/api/shop/location', async (req, res) => {
   } catch (error) {
     serverError(res, error);
   }
+});
+app.post('/api/shop/toggle-open', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (dbUser?.role !== 'shop' || !dbUser?.is_approved) return res.status(403).json({ error: 'Forbidden' });
+    const updated = await pool.query('UPDATE shops SET is_open = NOT is_open WHERE owner_id=$1 RETURNING is_open', [dbUser.id]);
+    if (!updated.rowCount) return res.status(404).json({ error: 'المتجر غير موجود' });
+    res.json({ success: true, is_open: updated.rows[0].is_open });
+  } catch (error) { serverError(res, error); }
 });
 app.get('/api/shop/stats', requireAuth, async (req, res) => {
   try {
