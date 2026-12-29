@@ -1,3 +1,6 @@
+-- مخطط قاعدة البيانات الموحّد (مطابق للترحيلات 001-010)
+-- ملاحظة: يُفضّل تطبيق الترحيلات عبر npm run db:migrate بدلاً من تشغيل هذا الملف يدوياً.
+
 -- المستخدمين
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
@@ -25,6 +28,11 @@ CREATE TABLE IF NOT EXISTS cities (
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+INSERT INTO cities (name, is_active) VALUES
+  ('دمشق', true),('ريف دمشق', true),('حلب', true),('حمص', true),('حماة', true),
+  ('اللاذقية', true),('طرطوس', true),('إدلب', true),('دير الزور', true),('الرقة', true),
+  ('الحسكة', true),('درعا', true),('السويداء', true),('القنيطرة', true)
+ON CONFLICT (name) DO NOTHING;
 
 -- المحلات
 CREATE TABLE IF NOT EXISTS shops (
@@ -58,7 +66,7 @@ CREATE TABLE IF NOT EXISTS products (
     category_id INTEGER REFERENCES product_categories(id) ON DELETE SET NULL,
     name TEXT NOT NULL,
     description TEXT,
-    price REAL NOT NULL,
+    price NUMERIC(14,2) NOT NULL,
     image_url TEXT,
     is_available BOOLEAN DEFAULT true,
     options JSONB,
@@ -70,7 +78,7 @@ CREATE TABLE IF NOT EXISTS delivery_zones (
     id SERIAL PRIMARY KEY,
     city_id INTEGER REFERENCES cities(id) ON DELETE CASCADE,
     zone_name TEXT NOT NULL,
-    base_fee REAL NOT NULL,
+    base_fee NUMERIC(14,2) NOT NULL,
     is_active BOOLEAN DEFAULT true
 );
 
@@ -81,14 +89,15 @@ CREATE TABLE IF NOT EXISTS orders (
     shop_id INTEGER NOT NULL REFERENCES shops(id),
     zone_id INTEGER REFERENCES delivery_zones(id),
     rider_id INTEGER REFERENCES users(id),
-    status TEXT DEFAULT 'verifying' CHECK(status IN ('verifying','pending','paid','preparing','ready_for_pickup','delivering','completed','rejected')),
+    status TEXT DEFAULT 'verifying' CHECK(status IN ('verifying','pending','paid','preparing','ready_for_pickup','delivering','completed','rejected','refunded')),
     items JSONB NOT NULL,
-    subtotal REAL NOT NULL,
-    delivery_fee REAL NOT NULL,
-    total_price REAL NOT NULL,
-    platform_commission REAL DEFAULT 0,
-    rider_fee REAL DEFAULT 0,
-    shop_net REAL DEFAULT 0,
+    subtotal NUMERIC(14,2) NOT NULL,
+    delivery_fee NUMERIC(14,2) NOT NULL,
+    total_price NUMERIC(14,2) NOT NULL,
+    platform_commission NUMERIC(14,2) DEFAULT 0,
+    rider_fee NUMERIC(14,2) DEFAULT 0,
+    shop_net NUMERIC(14,2) DEFAULT 0,
+    quoted_platform_fee NUMERIC(14,2),
     address TEXT,
     city_id INTEGER REFERENCES cities(id) ON DELETE SET NULL,
     delivery_latitude REAL,
@@ -103,10 +112,18 @@ CREATE TABLE IF NOT EXISTS orders (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- ترحيل الأعمدة المفقودة في قواعد البيانات القائمة
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_code TEXT;
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_verified BOOLEAN DEFAULT false;
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+-- إعدادات التسعير (سجل واحد)
+CREATE TABLE IF NOT EXISTS pricing_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    price_per_km NUMERIC(14,2) NOT NULL CHECK (price_per_km >= 0),
+    minimum_delivery_fee NUMERIC(14,2) NOT NULL CHECK (minimum_delivery_fee >= 0),
+    platform_fee NUMERIC(14,2) NOT NULL CHECK (platform_fee >= 0 AND platform_fee <= minimum_delivery_fee),
+    updated_by INTEGER REFERENCES users(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ربط إشعار الدفع بآخر طلب
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_payment_order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL;
 
 -- مواقع السائقين
 CREATE TABLE IF NOT EXISTS rider_locations (
@@ -128,15 +145,15 @@ CREATE TABLE IF NOT EXISTS rider_details (
     last_rejected_order INTEGER
 );
 
-ALTER TABLE rider_details ADD COLUMN IF NOT EXISTS last_rejected_order INTEGER;
-
 -- المعاملات المالية
 CREATE TABLE IF NOT EXISTS financial_transactions (
     id SERIAL PRIMARY KEY,
     order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    transaction_type TEXT CHECK(transaction_type IN ('shop_payout','rider_payout','platform_fee')),
-    amount REAL NOT NULL,
+    transaction_type TEXT CHECK(transaction_type IN ('shop_payout','rider_payout','platform_fee','refund')),
+    amount NUMERIC(14,2) NOT NULL,
     status TEXT DEFAULT 'pending',
+    paid_at TIMESTAMPTZ,
+    payout_reference TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -162,8 +179,41 @@ CREATE TABLE IF NOT EXISTS support_messages (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- فهارس لتحسين الأداء
+-- تكرار تحديثات Telegram
+CREATE TABLE IF NOT EXISTS telegram_updates (
+    update_id BIGINT PRIMARY KEY,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- محاولات أكواد OTP
+CREATE TABLE IF NOT EXISTS otp_attempts (
+    key TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    window_start TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- سجل تدقيق الطلبات
+CREATE TABLE IF NOT EXISTS order_events (
+    id BIGSERIAL PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    event TEXT NOT NULL,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    details JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- مفاتيح منع تكرار إنشاء الطلب
+CREATE TABLE IF NOT EXISTS order_requests (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, request_key)
+);
+
+-- فهارس لتحسين الأداء والقيود الفريدة
 CREATE INDEX IF NOT EXISTS idx_users_telegram_id ON users(telegram_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shops_owner_unique ON shops(owner_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id);
 CREATE INDEX IF NOT EXISTS idx_orders_shop_id ON orders(shop_id);
@@ -174,13 +224,16 @@ CREATE INDEX IF NOT EXISTS idx_products_shop_id ON products(shop_id);
 CREATE INDEX IF NOT EXISTS idx_products_category_id ON products(category_id);
 CREATE INDEX IF NOT EXISTS idx_product_categories_shop_id ON product_categories(shop_id);
 CREATE INDEX IF NOT EXISTS idx_shops_city_id ON shops(city_id);
-CREATE INDEX IF NOT EXISTS idx_shops_owner_id ON shops(owner_id);
 CREATE INDEX IF NOT EXISTS idx_rider_locations_order_id ON rider_locations(order_id);
 CREATE INDEX IF NOT EXISTS idx_financial_transactions_order_id ON financial_transactions(order_id);
 CREATE INDEX IF NOT EXISTS idx_ratings_to_user_id ON ratings(to_user_id);
 CREATE INDEX IF NOT EXISTS idx_ratings_order_id ON ratings(order_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ratings_unique_order_from_to ON ratings(order_id, from_user_id, to_user_id);
 CREATE INDEX IF NOT EXISTS idx_support_messages_user_id ON support_messages(user_id);
 CREATE INDEX IF NOT EXISTS idx_support_messages_unread ON support_messages(user_id, is_read) WHERE is_from_admin = false;
+CREATE INDEX IF NOT EXISTS idx_telegram_updates_received_at ON telegram_updates(received_at);
+CREATE INDEX IF NOT EXISTS idx_order_events_order_id ON order_events(order_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_order_requests_order_id ON order_requests(order_id);
 
 -- Supabase: تفعيل RLS على جميع الجداول (الباك-إند يتصل مباشرة كمالك الجداول فيتجاوز RLS)
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
@@ -191,8 +244,13 @@ ALTER TABLE product_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_zones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pricing_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rider_locations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rider_details ENABLE ROW LEVEL SECURITY;
 ALTER TABLE financial_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ratings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE support_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE telegram_updates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE otp_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_requests ENABLE ROW LEVEL SECURITY;

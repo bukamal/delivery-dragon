@@ -6,7 +6,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "check": "node --check src/index.js",
-    "test": "node --test scripts/test-order-policy.js",
+    "test": "node --test scripts/test-order-policy.js scripts/test-order-ui.js",
     "db:migrate": "node scripts/migrate.js"
   },
   "engines": {

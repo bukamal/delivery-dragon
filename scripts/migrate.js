@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import pkg from 'pg';
 
 const { Client } = pkg;
@@ -42,10 +43,17 @@ try {
       applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `);
+  await client.query('ALTER TABLE public.schema_migrations ADD COLUMN IF NOT EXISTS checksum TEXT');
   await client.query('ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY');
 
-  const { rows } = await client.query('SELECT filename FROM public.schema_migrations');
-  const applied = new Set(rows.map(r => r.filename));
+  const { rows } = await client.query('SELECT filename, checksum FROM public.schema_migrations');
+  const applied = new Map(rows.map(r => [r.filename, r.checksum]));
+  const checksumOf = file => createHash('sha256').update(fs.readFileSync(path.join(migrationsDir, file))).digest('hex');
+  for (const file of files) {
+    if (applied.has(file) && applied.get(file) && applied.get(file) !== checksumOf(file)) {
+      throw new Error(`Applied migration was modified: ${file}`);
+    }
+  }
   const pending = files.filter(f => !applied.has(f));
 
   if (pending.length === 0) {
@@ -59,7 +67,7 @@ try {
         const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
         console.log(`▶️  Applying ${file} ...`);
         await client.query(sql);
-        await client.query('INSERT INTO public.schema_migrations (filename) VALUES ($1)', [file]);
+        await client.query('INSERT INTO public.schema_migrations (filename, checksum) VALUES ($1, $2)', [file, checksumOf(file)]);
       }
       await client.query('COMMIT');
     } catch (error) {

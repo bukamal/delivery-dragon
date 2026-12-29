@@ -546,23 +546,24 @@
   });
 
   async function loadPendingOrders() {
-    const r = await fetch(`${API}/api/admin/orders/pending`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
-    const o = await r.json();
-    let html = '<div class="shop-grid">';
-    o.forEach(x => {
-      html += `<div class="card">
-          <b>#${Number(x.id)}</b> - ${window.escapeHtml(x.customer_name)}<br>
-          🏪 ${window.escapeHtml(x.shop_name)}<br>
-          💰 ${window.escapeHtml(x.total_price)} ل.س
-          <div class="flex" style="margin-top:16px; flex-wrap: wrap; gap: 8px;">
-              <button class="btn" onclick="approveOrder(${x.id})">تأكيد استلام الدفع</button>
-              <button class="btn btn-danger" onclick="rejectOrder(${x.id})">❌ رفض</button>
-              <button class="btn btn-outline" onclick="viewScreenshot(${x.id})">📷 عرض الإيصال</button>
-          </div>
-      </div>`;
-    });
-    html += o.length ? '' : '<p class="empty-state">لا طلبات بانتظار المراجعة</p></div>';
-    contentArea.innerHTML = html;
+    try {
+      const o = await window.requestJson(`${API}/api/admin/orders/pending`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      let html = '<div class="shop-grid">';
+      o.forEach(x => {
+        html += `<div class="card">
+            <b>#${Number(x.id)}</b> - ${window.escapeHtml(x.customer_name)}<br>
+            🏪 ${window.escapeHtml(x.shop_name)}<br>
+            💰 ${window.escapeHtml(x.total_price)} ل.س
+            <div class="flex" style="margin-top:16px; flex-wrap: wrap; gap: 8px;">
+                <button class="btn" onclick="approveOrder(${Number(x.id)})">تأكيد استلام الدفع</button>
+                <button class="btn btn-danger" onclick="rejectOrder(${Number(x.id)})">❌ رفض</button>
+                <button class="btn btn-outline" onclick="viewScreenshot(${Number(x.id)})">📷 عرض الإيصال</button>
+            </div>
+        </div>`;
+      });
+      html += o.length ? '' : '<p class="empty-state">لا طلبات بانتظار المراجعة</p></div>';
+      contentArea.innerHTML = html;
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
   }
   window.approveOrder = async (id) => {
     window.confirmAction('هل تحققت من وصول المبلغ إلى المحفظة؟ صورة الإيصال وحدها لا تؤكد التحويل.', async confirmed => {

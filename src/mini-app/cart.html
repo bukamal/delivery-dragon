@@ -39,7 +39,7 @@
   <div id="itemsContainer"><div class="skeleton"></div></div>
   <div class="summary">
     <div style="display:flex; justify-content:space-between;"><span>المجموع</span><span id="subtotal">0</span> ل.س</div>
-    <div style="display:flex; justify-content:space-between; margin-top:10px;"><span>التوصيل (يحسب آلياً)</span><span id="deliveryFee">0</span> ل.س</div>
+    <div style="display:flex; justify-content:space-between; margin-top:10px;"><span>التوصيل (يُحسب عند الطلب)</span><span id="deliveryFee">—</span> ل.س</div>
     <div style="display:flex; justify-content:space-between; font-weight:800; margin-top:18px;"><span>الإجمالي</span><span id="total">0</span> ل.س</div>
     <input type="text" id="addressInput" placeholder="العنوان التفصيلي">
     <button type="button" id="locateBtn" class="locate-btn"><i data-lucide="map-pin"></i> تحديد موقع التسليم (إجباري)</button>
@@ -56,7 +56,7 @@
   const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
   let cart = JSON.parse(localStorage.getItem('dragon_cart')) || [];
   if (!cart.length) location.href = 'customer-home.html';
-  let deliveryFee = 0, currentTotal = 0;
+  const orderIdempotencyKey = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
   async function fetchProductImage(productId) {
     try { const res = await fetch(`${API}/api/products/${productId}`); if(res.ok) { const p = await res.json(); return p.image_url; } } catch(e) {}
@@ -85,6 +85,7 @@
     }
     document.getElementById('itemsContainer').innerHTML = html;
     document.getElementById('subtotal').innerText = subtotal;
+    document.getElementById('total').innerText = subtotal;
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
 
@@ -117,9 +118,11 @@
     if(!delivery_latitude || !delivery_longitude) return tg.showAlert('الرجاء تحديد موقع التسليم');
     const items = cart.map(i => ({ id: i.id, quantity: i.quantity }));
     const city_name = document.getElementById('cityDisplay').value;
+    const orderBtn = document.getElementById('orderBtn');
+    orderBtn.disabled = true;
     tg.MainButton.showProgress();
     try {
-      const res = await fetch(`${API}/api/orders`, { method:'POST', headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData}, body:JSON.stringify({ shop_id: cart[0].shopId, items, address: addr, delivery_latitude, delivery_longitude, city_name }) });
+      const res = await fetch(`${API}/api/orders`, { method:'POST', headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData,'Idempotency-Key':orderIdempotencyKey}, body:JSON.stringify({ shop_id: cart[0].shopId, items, address: addr, delivery_latitude, delivery_longitude, city_name }) });
       if (!res.ok) { const err = await res.json(); throw new Error(err.error || 'فشل الطلب'); }
       const data = await res.json();
       cart = []; localStorage.removeItem('dragon_cart');
@@ -131,9 +134,9 @@
           <p style="color:#e67e22;">${window.escapeHtml(data.payment.instructions)}</p>
         </div>`;
       }
-      document.body.innerHTML = `<div style="text-align:center;padding:48px"><h2>✅ تم إنشاء الطلب #${data.order_id}</h2><p>المبلغ: ${currentTotal} ل.س</p>${paymentHtml}<p>📸 أرسل لقطة الدفع في البوت</p><button class="order-btn" onclick="Telegram.WebApp.close()">فتح البوت</button></div>`;
+      document.body.innerHTML = `<div style="text-align:center;padding:48px"><h2>✅ تم إنشاء الطلب #${Number(data.order_id)}</h2><p>المبلغ: ${window.escapeHtml(data.total)} ل.س</p>${paymentHtml}<p>📸 أرسل لقطة الدفع في البوت</p><button class="order-btn" onclick="Telegram.WebApp.close()">فتح البوت</button></div>`;
       window.copyWallet = function() { const wallet = document.getElementById('walletNumber').innerText; navigator.clipboard?.writeText(wallet).then(() => tg.showPopup({ title:'✅ تم النسخ', message:'رقم المحفظة جاهز للصق' })).catch(() => tg.showAlert('تعذر النسخ')); };
-    } catch(e) { tg.MainButton.hideProgress(); tg.showAlert('❌ ' + e.message); }
+    } catch(e) { orderBtn.disabled = false; tg.MainButton.hideProgress(); tg.showAlert('❌ ' + e.message); }
   };
   render();
 </script>
