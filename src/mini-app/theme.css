@@ -561,3 +561,30 @@ body .pricing-form { padding: 20px; border-radius: 18px; }
   body .quick-grid { grid-template-columns: 1fr; }
   body .stats-grid { gap: 8px; }
 }
+
+/* Compact support chat for admin */
+body .admin-content .support-layout { height: calc(100dvh - 118px); min-height: 420px; }
+body .support-chat-panel { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+body .support-chat-panel .chat-head { flex: none; }
+body .support-chat-panel .chat-head small { display: block; color: var(--muted); font-size: .74rem; font-weight: 500; margin-top: 2px; }
+body .support-chat-panel .chat-messages { flex: 1; min-height: 0; height: auto; overflow-y: auto; background: #f7f9fb; }
+body .support-chat-panel .chat-bubble.own { background: linear-gradient(135deg, #c9561c, #d96b2b); }
+body .support-chat-panel .chat-input-area {
+  flex: none; position: sticky; bottom: 0; z-index: 3; background: #fff;
+  border-top: 1px solid var(--line); padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 22px rgba(20,40,51,.05);
+}
+body .support-chat-panel .chat-input-area input { border-radius: 999px; margin: 0; border: 1px solid #cbd7df; background: #f6f8fa; }
+body .support-chat-panel .chat-input-area input:focus { background: #fff; border-color: var(--brand); }
+body .support-chat-panel .chat-input-area button {
+  width: 46px; min-width: 46px; min-height: 46px; height: 46px; padding: 0; border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand), #e07a34); color: #fff; border: 0;
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 8px 18px rgba(201,86,28,.24);
+}
+body .support-chat-panel .chat-input-area button i { width: 19px; height: 19px; }
+@media (max-width: 768px) {
+  body .admin-content .support-layout { height: auto; min-height: 0; }
+  body .support-chat-panel { height: calc(100dvh - 310px); min-height: 360px; }
+}
+.support-status { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; background:#e9f7f0; color:#197a52 !important; font-size:.72rem; font-weight:750; border:1px solid #c7e8d8; white-space:nowrap; }
+.support-status::before { content:''; width:7px; height:7px; border-radius:50%; background:#2eb67d; }

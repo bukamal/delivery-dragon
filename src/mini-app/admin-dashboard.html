@@ -1105,6 +1105,7 @@
   async function loadSupportUsers() {
     try {
       const users = await window.requestJson(`${API}/api/admin/support/users`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      window.supportUsersCache = users;
       let html = '<div class="support-layout"><div class="support-list-panel" id="supportUsersList">';
       if (!users.length) html += '<p class="empty-state">لا توجد محادثات دعم بعد</p>';
       users.forEach(u => {
@@ -1133,7 +1134,9 @@
     try {
       const messages = await window.requestJson(`${API}/api/admin/support/messages/${userId}`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
       const name = messages[0]?.user_name || 'المحادثة';
-      let html = `<div class="chat-head"><div><span class="eyebrow">محادثة الدعم</span><strong>${window.escapeHtml(name)}</strong></div></div><div class="chat-messages" id="adminChatMessages">`;
+      const info = (window.supportUsersCache || []).find(u => Number(u.id) === Number(userId));
+      const roleLabel = info?.role === 'shop' ? 'متجر' : info?.role === 'rider' ? 'سائق' : info?.role === 'admin' ? 'إدارة' : 'عميل';
+      let html = `<div class="chat-head"><div><span class="eyebrow">محادثة الدعم • ${roleLabel}</span><strong>${window.escapeHtml(name)}</strong>${info?.phone ? `<small>📞 ${window.escapeHtml(info.phone)}</small>` : ''}</div><span class="support-status">نشط</span></div><div class="chat-messages" id="adminChatMessages">`;
       if (!messages.length) html += '<div class="empty-state">لا توجد رسائل بعد، ابدأ الرد على العميل</div>';
       messages.forEach(m => {
         const isAdmin = m.is_from_admin;
@@ -1141,7 +1144,7 @@
         const time = new Date(m.created_at).toLocaleTimeString('ar-SY', { hour: '2-digit', minute: '2-digit' });
         html += `<div class="chat-bubble ${isAdmin ? 'own' : 'other'}"><div class="chat-meta"><span>${window.escapeHtml(sender)}</span><span>•</span><span>${time}</span></div><div class="chat-text">${window.escapeHtml(m.message)}</div></div>`;
       });
-      html += `</div><div class="chat-input-area"><input type="text" id="adminReplyInput" placeholder="اكتب رداً..." autocomplete="off"><button type="button" onclick="sendAdminReply(${Number(userId)})">إرسال</button></div>`;
+      html += `</div><div class="chat-input-area"><input type="text" id="adminReplyInput" placeholder="اكتب رداً..." autocomplete="off" maxlength="4000" aria-label="ردك"><button type="button" onclick="sendAdminReply(${Number(userId)})" aria-label="إرسال"><i data-lucide="send"></i></button></div>`;
       area.innerHTML = html;
       const scroller = document.getElementById('adminChatMessages');
       if (scroller) scroller.scrollTop = scroller.scrollHeight;

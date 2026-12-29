@@ -8,26 +8,67 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
-    .support-header { display:flex; align-items:center; gap:12px; padding:14px 18px; background:rgba(255,255,255,.92); backdrop-filter:blur(16px); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; }
-    .support-header h1 { font-size:1.25rem; margin:0; background:none; -webkit-text-fill-color:var(--ink); color:var(--ink); }
-    .support-header small { display:block; color:var(--muted); font-size:.78rem; font-weight:500; }
-    .support-title { flex:1; }
-    .messages .empty-state { margin:24px auto; max-width:320px; }
-    .chat-page { height:calc(100dvh - 158px); min-height:320px; }
-    .chat-page .chat-input-area { border-radius:0 0 16px 16px; }
+    body.chat-body { height:100dvh; overflow:hidden; padding:0 !important; background:
+      radial-gradient(820px 420px at 100% -8%, #fff1e8 0%, transparent 55%),
+      radial-gradient(720px 380px at -10% 108%, #e8f2f5 0%, transparent 55%), #f4f7f9; }
+    .support-header { position:fixed; top:0; left:0; right:0; z-index:40; display:flex; align-items:center; gap:11px;
+      padding:12px 16px; background:rgba(255,255,255,.92); backdrop-filter:blur(18px); border-bottom:1px solid #e1e8ee; }
+    .support-header .support-logo { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; font-size:21px;
+      background:linear-gradient(145deg,#c9561c,#e88a35); box-shadow:0 8px 20px rgba(201,86,28,.24); flex:none; }
+    .support-title { flex:1; min-width:0; }
+    .support-title h1 { font-size:1.15rem; font-weight:800; margin:0; }
+    .support-title small { display:block; color:#617684; font-size:.74rem; font-weight:500; }
+    .support-status { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; background:#e9f7f0; color:#197a52; font-size:.72rem; font-weight:750; border:1px solid #c7e8d8; }
+    .support-status::before { content:''; width:7px; height:7px; border-radius:50%; background:#2eb67d; }
+    .chat-page { position:fixed; top:67px; bottom:0; left:0; right:0; max-width:760px; margin:0 auto; display:flex; flex-direction:column; min-height:0; background:#f7f9fb; }
+    .chat-page .chat-messages { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:16px 14px; background:transparent; }
+    .chat-bubble { max-width:82%; padding:10px 14px; border-radius:18px; box-shadow:0 2px 8px rgba(20,40,51,.05); word-break:break-word; line-height:1.65; font-size:.9rem; }
+    .chat-bubble.own { align-self:flex-end; margin-right:auto; background:linear-gradient(135deg,#c9561c,#d96b2b); color:#fff; border-bottom-left-radius:6px; }
+    .chat-bubble.other { align-self:flex-start; margin-left:auto; background:#fff; color:#142833; border:1px solid #e1e8ee; border-bottom-right-radius:6px; }
+    .chat-meta { font-size:.68rem; opacity:.8; margin-bottom:3px; display:flex; gap:5px; align-items:center; }
+    .chat-bubble.own .chat-meta { color:#fff; }
+    .chat-text { white-space:pre-wrap; }
+    .chat-empty { margin:auto; text-align:center; padding:28px 20px; color:#617684; max-width:340px; }
+    .chat-empty .empty-icon { width:68px; height:68px; margin:0 auto 12px; border-radius:20px; background:#fff1e8; color:#c9561c; display:flex; align-items:center; justify-content:center; }
+    .chat-empty .empty-icon i { width:30px; height:30px; }
+    .chat-empty b { display:block; color:#142833; font-size:1.05rem; margin-bottom:5px; }
+    .quick-replies { flex:none; display:flex; gap:7px; overflow-x:auto; padding:8px 12px 0; background:#fff; border-top:1px solid #e1e8ee; scrollbar-width:none; }
+    .quick-replies::-webkit-scrollbar { display:none; }
+    .quick-reply { flex:0 0 auto; border:1px solid #e1e8ee; background:#f6f8fa; color:#3d5361; border-radius:999px; padding:7px 12px; font-size:.76rem; font-weight:650; cursor:pointer; }
+    .quick-reply:active { background:#fff1e8; border-color:#f0c9b5; color:#9f3f12; }
+    .chat-page .chat-input-area { flex:none; position:relative; z-index:5; display:flex; align-items:flex-end; gap:8px;
+      padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:#fff; border-top:1px solid #e1e8ee; border-radius:0; box-shadow:0 -8px 24px rgba(20,40,51,.05); }
+    .chat-page .chat-input-area input { flex:1; min-height:46px; border-radius:999px; padding:11px 16px; margin:0; border:1px solid #cbd7df; background:#f6f8fa; }
+    .chat-page .chat-input-area input:focus { background:#fff; border-color:#c9561c; }
+    .chat-page .chat-input-area button { width:46px; height:46px; min-width:46px; min-height:46px; padding:0; border-radius:50%; background:linear-gradient(135deg,#c9561c,#e07a34); color:#fff; border:0; display:inline-flex; align-items:center; justify-content:center; box-shadow:0 8px 18px rgba(201,86,28,.24); }
+    .chat-page .chat-input-area button i { width:19px; height:19px; }
+    @media (max-width:560px) {
+      .support-header { padding:10px 12px; }
+      .support-header .support-logo { width:38px; height:38px; font-size:19px; }
+      .support-title h1 { font-size:1.05rem; }
+      .chat-page { top:61px; }
+      .chat-bubble { max-width:88%; }
+    }
   </style>
   <link rel="stylesheet" href="theme.css">
 </head>
-<body>
+<body class="chat-body no-bottom-nav">
 <header class="support-header">
   <button class="back-btn" onclick="history.back()" aria-label="رجوع"><i data-lucide="arrow-right"></i></button>
-  <div class="support-title"><h1>الدعم الفني</h1><small>فريق شاهين يرد عليك في أقرب وقت</small></div>
-  <span class="badge">متصل</span>
+  <div class="support-logo">🦅</div>
+  <div class="support-title"><h1>الدعم الفني</h1><small id="supportSubtitle">فريق شاهين يرد عليك في أقرب وقت</small></div>
+  <span class="support-status">متصل</span>
 </header>
 <main class="chat-page">
-  <div class="chat-messages" id="messagesContainer"><div class="empty-state">جاري تحميل المحادثة...</div></div>
+  <div class="chat-messages" id="messagesContainer"><div class="chat-empty"><div class="empty-icon"><i data-lucide="message-circle"></i></div><b>جاري تحميل المحادثة...</b></div></div>
+  <div class="quick-replies" id="quickReplies" aria-label="ردود سريعة">
+    <button type="button" class="quick-reply" data-reply="أين طلبي حالياً؟">أين طلبي؟</button>
+    <button type="button" class="quick-reply" data-reply="لدي مشكلة في الدفع">مشكلة في الدفع</button>
+    <button type="button" class="quick-reply" data-reply="أرغب بالاستفسار عن المستحقات">استفسار عن المستحقات</button>
+    <button type="button" class="quick-reply" data-reply="أحتاج تعديل بيانات حسابي">تعديل بياناتي</button>
+  </div>
   <form class="chat-input-area" id="messageForm">
-    <input type="text" id="messageInput" placeholder="اكتب رسالتك..." autocomplete="off" aria-label="رسالتك">
+    <input type="text" id="messageInput" placeholder="اكتب رسالتك..." autocomplete="off" maxlength="4000" aria-label="رسالتك">
     <button type="submit" id="sendBtn" aria-label="إرسال"><i data-lucide="send"></i></button>
   </form>
 </main>
@@ -39,22 +80,34 @@
     const messagesContainer = document.getElementById('messagesContainer');
     const messageInput = document.getElementById('messageInput');
     const sendBtn = document.getElementById('sendBtn');
+    const subtitle = document.getElementById('supportSubtitle');
     let lastCount = 0;
+
+    fetch(`${API}/api/me`, { headers: { 'X-Telegram-Init-Data': tg.initData } })
+      .then(r => r.ok ? r.json() : null)
+      .then(user => {
+        if (!user) return;
+        const labels = { customer:'دعم العملاء', shop:'دعم المتاجر', rider:'دعم السائقين', admin:'الدعم الفني' };
+        subtitle.textContent = `${labels[user.role] || 'الدعم الفني'} • نرد عليك بأسرع وقت`;
+      }).catch(() => {});
 
     async function loadMessages() {
       try {
         const messages = await window.requestJson(`${API}/api/support/messages`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
         renderMessages(messages);
       } catch (e) {
-        if (!lastCount) messagesContainer.innerHTML = `<div class="empty-state">❌ ${window.escapeHtml(e.message)}<br><button class="btn btn-primary" onclick="location.reload()" style="margin-top:12px;">إعادة المحاولة</button></div>`;
+        if (!lastCount) messagesContainer.innerHTML = `<div class="chat-empty"><div class="empty-icon" style="background:#fdecec;color:#b52d2d"><i data-lucide="wifi-off"></i></div><b>تعذر تحميل المحادثة</b><p>${window.escapeHtml(e.message)}</p><button class="btn btn-primary" onclick="location.reload()" style="margin-top:12px;">إعادة المحاولة</button></div>`;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
       }
     }
 
     function renderMessages(messages) {
       if (!messages.length) {
-        messagesContainer.innerHTML = '<div class="empty-state"><div style="font-size:44px;margin-bottom:8px;">💬</div><b>كيف يمكننا مساعدتك؟</b><br><small>اكتب رسالتك وسيرد عليك فريق الدعم قريباً.</small></div>';
+        messagesContainer.innerHTML = '<div class="chat-empty"><div class="empty-icon"><i data-lucide="messages-square"></i></div><b>كيف يمكننا مساعدتك؟</b><p>اكتب رسالتك أو اختر أحد الخيارات السريعة وسيرد عليك فريق الدعم قريباً.</p></div>';
+        if (typeof lucide !== 'undefined') lucide.createIcons();
         return;
       }
+      const nearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight < 100;
       let html = '';
       messages.forEach(m => {
         const isUser = !m.is_from_admin;
@@ -65,7 +118,7 @@
       const grew = messages.length !== lastCount;
       lastCount = messages.length;
       messagesContainer.innerHTML = html;
-      if (grew) messagesContainer.scrollTop = messagesContainer.scrollHeight;
+      if (grew && (nearBottom || messages.length <= 1)) messagesContainer.scrollTop = messagesContainer.scrollHeight;
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
@@ -81,14 +134,22 @@
           body: JSON.stringify({ message })
         });
         messageInput.value = '';
+        messageInput.style.height = '';
         await loadMessages();
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
       } catch (e) { window.showAlertMessage(e.message); }
       finally { sendBtn.disabled = false; messageInput.focus(); }
     }
 
+    document.getElementById('quickReplies').addEventListener('click', event => {
+      const btn = event.target.closest('[data-reply]');
+      if (!btn) return;
+      messageInput.value = btn.dataset.reply;
+      messageInput.focus();
+    });
     document.getElementById('messageForm').addEventListener('submit', sendMessage);
     loadMessages();
-    setInterval(loadMessages, 12000);
+    setInterval(loadMessages, 10000);
     if (typeof lucide !== 'undefined') lucide.createIcons();
   })();
 </script>

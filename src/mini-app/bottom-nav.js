@@ -8,7 +8,7 @@
     { icon: 'message-circle', label: 'الدعم', href: 'support.html' },
     { icon: 'user', label: 'حسابي', href: 'profile.html' }
   ];
-  if (document.querySelector('.bottom-nav')) return;
+  if (document.querySelector('.bottom-nav') || document.body.classList.contains('no-bottom-nav')) return;
   const nav = document.createElement('nav');
   nav.className = 'bottom-nav';
   nav.setAttribute('aria-label', 'التنقل الرئيسي');
