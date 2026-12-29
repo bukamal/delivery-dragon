@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { canUseRole, validatePricing, quoteDelivery, calculateCharges, settleQuoted, resolveCommission, settlement } from './order-policy.js';
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import { randomInt, timingSafeEqual, randomBytes, createHash } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -83,6 +83,8 @@ app.use('/api/webhook', createRateLimit('webhook', 3000, 60 * 1000));
 app.use('/api/orders', createRateLimit('orders', 30, 60 * 1000, req => req.method === 'POST' && (req.path === '/' || req.path === '/quote')));
 app.use('/api/register', createRateLimit('register', 20, 10 * 60 * 1000));
 app.use('/api/distance', createRateLimit('distance', 60, 60 * 1000));
+app.use('/api/mobile/auth', createRateLimit('mobile-auth', 120, 60 * 1000));
+app.use('/api/geo', createRateLimit('geo', 60, 60 * 1000));
 app.use('/api/support/messages', createRateLimit('support', 30, 60 * 1000, req => req.method === 'POST'));
 
 const SHAM_CASH_NAME = process.env.SHAM_CASH_NAME || null;
@@ -106,17 +108,42 @@ function extractTgUser(initData) {
   return JSON.parse(userString);
 }
 
-function requireAuth(req, res, next) {
-  const initData = req.headers['x-telegram-init-data'];
-  const verification = verifyInitData(initData);
-  if (!verification.valid) {
-    return res.status(401).json({ error: 'Unauthorized', details: verification.error });
+function hashSessionToken(value) {
+  return createHash('sha256').update(String(value)).digest('hex');
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const authHeader = req.headers['authorization'];
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (!token) return res.status(401).json({ error: 'Unauthorized' });
+      const tokenHash = hashSessionToken(token);
+      const sessionUser = await pool.query(
+        `SELECT u.* FROM mobile_sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
+        [tokenHash]
+      );
+      if (!sessionUser.rows[0]) return res.status(401).json({ error: 'Unauthorized' });
+      const user = sessionUser.rows[0];
+      req.mobileSession = { userId: user.id, tokenHash };
+      req.tgUser = { id: user.telegram_id, first_name: user.name || 'User' };
+      pool.query('UPDATE mobile_sessions SET last_used_at=now() WHERE token_hash=$1', [tokenHash]).catch(() => {});
+      return next();
+    }
+    const initData = req.headers['x-telegram-init-data'];
+    const verification = verifyInitData(initData);
+    if (!verification.valid) {
+      return res.status(401).json({ error: 'Unauthorized', details: verification.error });
+    }
+    req.tgUser = extractTgUser(initData);
+    if (!req.tgUser) {
+      return res.status(401).json({ error: 'Invalid user data' });
+    }
+    next();
+  } catch (error) {
+    return res.status(503).json({ error: 'تعذر التحقق من الحساب' });
   }
-  req.tgUser = extractTgUser(initData);
-  if (!req.tgUser) {
-    return res.status(401).json({ error: 'Invalid user data' });
-  }
-  next();
 }
 
 function optionalAuth(req, res, next) {
@@ -316,9 +343,27 @@ async function notifyRiderIfCancelled(orderId, reason = '') {
 
 bot.command('start', async (ctx) => {
   const telegramId = ctx.from.id; const chatId = ctx.chat.id.toString(); const name = ctx.from.first_name + (ctx.from.last_name ? ' ' + ctx.from.last_name : '');
-  await pool.query(`INSERT INTO users (telegram_id, name, role, is_approved, chat_id) VALUES ($1,$2,'customer',true,$3) ON CONFLICT(telegram_id) DO UPDATE SET chat_id=EXCLUDED.chat_id, name=EXCLUDED.name`,[telegramId.toString(), name, chatId]);
+  const payload = typeof ctx.match === 'string' ? ctx.match.trim() : '';
+  const userRes = await pool.query(`INSERT INTO users (telegram_id, name, role, is_approved, chat_id) VALUES ($1,$2,'customer',true,$3) ON CONFLICT(telegram_id) DO UPDATE SET chat_id=EXCLUDED.chat_id, name=EXCLUDED.name RETURNING id`,[telegramId.toString(), name, chatId]);
   if (ADMIN_ID && String(telegramId) === String(ADMIN_ID)) {
     await pool.query(`UPDATE users SET role='admin', is_approved=true WHERE telegram_id=$1`, [telegramId.toString()]);
+  }
+  if (payload.startsWith('login_')) {
+    const rawToken = payload.slice('login_'.length);
+    const tokenHash = hashSessionToken(rawToken);
+    const confirmed = await pool.query(
+      `UPDATE mobile_login_requests
+       SET status='confirmed', user_id=$1, telegram_id=$2, confirmed_at=now()
+       WHERE token_hash=$3 AND status='pending' AND expires_at > now()
+       RETURNING token_hash`,
+      [userRes.rows[0].id, telegramId.toString(), tokenHash]
+    );
+    if (confirmed.rowCount) {
+      await ctx.reply('✅ تم تأكيد تسجيل الدخول إلى تطبيق شاهين بنجاح. يمكنك العودة إلى التطبيق الآن.');
+    } else {
+      await ctx.reply('⚠️ رمز تسجيل الدخول غير صالح أو انتهت صلاحيته. اطلب رمزاً جديداً من التطبيق.');
+    }
+    return;
   }
   ctx.reply('🦅 أهلاً بك في *شاهين - نحن أسرع إليك*! اضغط الزر لفتح التطبيق:', { parse_mode: 'Markdown', reply_markup: { inline_keyboard: [[{ text: '🚀 افتح شاهين', web_app: { url: MINI_APP_URL } }]] } });
 });
@@ -584,6 +629,108 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+// ========== MOBILE AUTH & GEO (PUBLIC) ==========
+app.post('/api/mobile/auth/start', async (req, res) => {
+  try {
+    await ensureBotInitialized();
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = hashSessionToken(rawToken);
+    const expiresIn = 600;
+    const deviceName = typeof req.body?.device_name === 'string' ? req.body.device_name.trim().slice(0, 100) : null;
+    await pool.query(
+      `INSERT INTO mobile_login_requests (token_hash, status, device_name, expires_at) VALUES ($1,'pending',$2, now() + interval '10 minutes')`,
+      [tokenHash, deviceName]
+    );
+    const username = process.env.BOT_USERNAME || bot.botInfo?.username;
+    if (!username) return res.status(503).json({ error: 'تعذر تحديد اسم البوت' });
+    res.json({
+      status: 'pending',
+      token: rawToken,
+      deep_link: `https://t.me/${username}?start=login_${rawToken}`,
+      expires_in: expiresIn
+    });
+  } catch (error) { serverError(res, error); }
+});
+app.get('/api/mobile/auth/poll', async (req, res) => {
+  const rawToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  if (!rawToken) return res.status(400).json({ error: 'الرمز مطلوب' });
+  const tokenHash = hashSessionToken(rawToken);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const requestRes = await client.query('SELECT * FROM mobile_login_requests WHERE token_hash=$1 FOR UPDATE', [tokenHash]);
+    const loginRequest = requestRes.rows[0];
+    if (!loginRequest) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'طلب الدخول غير موجود' }); }
+    if (loginRequest.status === 'pending' && new Date(loginRequest.expires_at).getTime() <= Date.now()) {
+      await client.query(`UPDATE mobile_login_requests SET status='expired' WHERE token_hash=$1`, [tokenHash]);
+      await client.query('COMMIT');
+      return res.json({ status: 'expired' });
+    }
+    if (loginRequest.status === 'pending') {
+      await client.query('COMMIT');
+      return res.json({ status: 'pending' });
+    }
+    if (loginRequest.status === 'expired') {
+      await client.query('COMMIT');
+      return res.json({ status: 'expired' });
+    }
+    if (loginRequest.status === 'consumed') {
+      await client.query('COMMIT');
+      return res.status(409).json({ error: 'تم استخدام رمز الدخول مسبقاً' });
+    }
+    if (loginRequest.status !== 'confirmed' || !loginRequest.user_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'حالة الدخول غير صالحة' });
+    }
+    const sessionToken = randomBytes(32).toString('hex');
+    const sessionHash = hashSessionToken(sessionToken);
+    const expiresDays = 30;
+    await client.query(
+      `INSERT INTO mobile_sessions (user_id, token_hash, device_name, expires_at)
+       VALUES ($1,$2,$3, now() + interval '30 days')`,
+      [loginRequest.user_id, sessionHash, loginRequest.device_name || null]
+    );
+    await client.query(`UPDATE mobile_login_requests SET status='consumed', consumed_at=now() WHERE token_hash=$1`, [tokenHash]);
+    const userRes = await client.query('SELECT id, telegram_id, role, name, phone, is_approved FROM users WHERE id=$1', [loginRequest.user_id]);
+    await client.query('COMMIT');
+    res.json({
+      status: 'confirmed',
+      token: sessionToken,
+      expires_in: expiresDays * 24 * 3600,
+      user: userRes.rows[0]
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    serverError(res, error);
+  } finally { client.release(); }
+});
+app.get('/api/geo/forward', optionalAuth, async (req, res) => {
+  const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (query.length < 3) return res.status(400).json({ error: 'أدخل عنواناً أوضح (3 أحرف على الأقل)' });
+  try {
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('format', 'json');
+    url.searchParams.set('limit', '1');
+    url.searchParams.set('accept-language', 'ar');
+    url.searchParams.set('q', query);
+    const response = await fetch(url, { headers: { 'User-Agent': 'ShahinDelivery/1.0' }, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return res.status(502).json({ error: 'تعذر الاتصال بخدمة العناوين' });
+    const results = await response.json();
+    if (!Array.isArray(results) || !results[0]) return res.status(404).json({ error: 'لم يتم العثور على العنوان' });
+    const item = results[0];
+    const addr = item.address || {};
+    res.json({
+      latitude: Number(item.lat),
+      longitude: Number(item.lon),
+      display_name: item.display_name,
+      city: addr.city || addr.town || addr.village || addr.state || null
+    });
+  } catch (error) {
+    console.error('Geocode error:', error.message);
+    res.status(503).json({ error: 'تعذر تحديد العنوان حالياً' });
+  }
+});
+
 // ========== PROTECTED ROUTES ==========
 app.use('/api', requireAuth);
 
@@ -645,6 +792,14 @@ app.put('/api/admin/pricing', async (req, res) => {
   } catch (error) { res.status(503).json({ error: 'تعذر حفظ التسعير' }); }
 });
 
+app.post('/api/mobile/auth/logout', async (req, res) => {
+  try {
+    if (req.mobileSession?.tokenHash) {
+      await pool.query('UPDATE mobile_sessions SET revoked_at=now() WHERE token_hash=$1', [req.mobileSession.tokenHash]);
+    }
+    res.json({ success: true });
+  } catch (error) { serverError(res, error); }
+});
 app.get('/api/me', async (req, res) => {
   try {
     const tgUser = req.tgUser;
@@ -944,6 +1099,40 @@ app.post('/api/orders', async (req, res) => {
   } finally {
     if (client) client.release();
   }
+});
+app.post('/api/orders/:orderId/receipt', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const rawImage = typeof req.body?.image === 'string' ? req.body.image.trim() : '';
+    if (!rawImage) return res.status(400).json({ error: 'صورة الإيصال مطلوبة' });
+    let mime = 'image/jpeg';
+    let base64 = rawImage;
+    const dataUrl = rawImage.match(/^data:(image\/(?:png|jpe?g|webp));base64,(.+)$/i);
+    if (dataUrl) { mime = dataUrl[1].toLowerCase(); base64 = dataUrl[2]; }
+    base64 = base64.replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return res.status(400).json({ error: 'صيغة الصورة غير صالحة' });
+    const buffer = Buffer.from(base64, 'base64');
+    if (!buffer.length || buffer.length > 3.5 * 1024 * 1024) return res.status(400).json({ error: 'حجم الصورة يجب ألا يتجاوز 3.5MB' });
+    const isJpeg = buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+    const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
+    const isWebp = buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (!isJpeg && !isPng && !isWebp) return res.status(400).json({ error: 'الملف ليس صورة صالحة' });
+    if (isPng) mime = 'image/png'; else if (isWebp) mime = 'image/webp'; else mime = 'image/jpeg';
+    const orderId = req.params.orderId;
+    const updated = await pool.query(
+      `UPDATE orders SET screenshot_data=$1, screenshot_mime=$2, screenshot_file_id=NULL, status='pending'
+       WHERE id=$3 AND customer_id=$4 AND status='verifying' RETURNING id, total_price`,
+      [buffer.toString('base64'), mime, orderId, dbUser.id]
+    );
+    if (!updated.rowCount) return res.status(409).json({ error: 'الطلب ليس بانتظار الدفع أو تمت معالجته' });
+    await pool.query('UPDATE users SET pending_payment_order_id=NULL WHERE id=$1 AND pending_payment_order_id=$2', [dbUser.id, orderId]);
+    await logOrderEvent(orderId, 'payment_submitted', dbUser.id, { source: 'android' });
+    if (ADMIN_ID) {
+      await bot.api.sendMessage(ADMIN_ID, `🛡 *طلب جديد للمراجعة*\n\nرقم الطلب: #${orderId}\nالزبون: ${escapeMarkdown(dbUser.name || 'عميل')}\nالمبلغ: ${escapeMarkdown(updated.rows[0].total_price)} ل.س\n\nتم إرسال الإيصال من تطبيق Android.`, { parse_mode: 'Markdown' }).catch(() => {});
+    }
+    res.json({ success: true });
+  } catch (error) { console.error('/api/orders/:orderId/receipt error:', error); serverError(res, error); }
 });
 app.get('/api/me/orders', async (req, res) => {
   try {
@@ -1354,6 +1543,25 @@ app.post('/api/rider/complete-order', async (req, res) => {
     res.json({ success: true });
   } catch (error) { serverError(res, error); }
 });
+app.post('/api/rider/location', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (dbUser?.role !== 'rider' || !dbUser?.is_approved) return res.status(403).json({ error: 'Forbidden' });
+    const latitude = Number(req.body?.latitude);
+    const longitude = Number(req.body?.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+      return res.status(400).json({ error: 'إحداثيات الموقع غير صالحة' });
+    }
+    const activeOrder = await pool.query(
+      `SELECT id FROM orders WHERE rider_id=$1 AND status='delivering' ORDER BY created_at DESC LIMIT 1`,
+      [dbUser.id]
+    );
+    if (!activeOrder.rows[0]) return res.status(400).json({ error: 'لا يوجد طلب نشط مرتبط بك حالياً' });
+    await pool.query('INSERT INTO rider_locations (order_id, latitude, longitude) VALUES ($1,$2,$3)', [activeOrder.rows[0].id, latitude, longitude]);
+    await pool.query('UPDATE rider_details SET current_lat=$1, current_lng=$2 WHERE user_id=$3', [latitude, longitude, dbUser.id]);
+    res.json({ success: true });
+  } catch (error) { serverError(res, error); }
+});
 app.post('/api/rider/cancel-order', async (req, res) => {
   try {
     const tgUser = req.tgUser;
@@ -1425,8 +1633,16 @@ app.get('/api/admin/orders/:orderId/screenshot', requireAuth, async (req, res) =
     if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
 
     const { orderId } = req.params;
-    const order = await pool.query('SELECT screenshot_file_id FROM orders WHERE id = $1', [orderId]);
-    if (!order.rows[0] || !order.rows[0].screenshot_file_id) {
+    const order = await pool.query('SELECT screenshot_file_id, screenshot_data, screenshot_mime FROM orders WHERE id = $1', [orderId]);
+    if (!order.rows[0]) return res.status(404).json({ error: 'No screenshot found' });
+    if (order.rows[0].screenshot_data) {
+      const buffer = Buffer.from(order.rows[0].screenshot_data, 'base64');
+      res.setHeader('Content-Type', order.rows[0].screenshot_mime || 'image/jpeg');
+      res.setHeader('Content-Length', buffer.length);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.send(buffer);
+    }
+    if (!order.rows[0].screenshot_file_id) {
       return res.status(404).json({ error: 'No screenshot found' });
     }
 

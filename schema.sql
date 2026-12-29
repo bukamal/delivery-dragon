@@ -109,6 +109,8 @@ CREATE TABLE IF NOT EXISTS orders (
     delivery_latitude REAL,
     delivery_longitude REAL,
     screenshot_file_id TEXT,
+    screenshot_data TEXT,
+    screenshot_mime TEXT,
     confirmation_code TEXT,
     code_verified BOOLEAN DEFAULT false,
     pickup_code TEXT,
@@ -212,6 +214,34 @@ CREATE TABLE IF NOT EXISTS order_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- طلبات تسجيل الدخول لتطبيق Android
+CREATE TABLE IF NOT EXISTS mobile_login_requests (
+    token_hash TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','consumed','expired')),
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    telegram_id TEXT,
+    device_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    confirmed_at TIMESTAMPTZ,
+    consumed_at TIMESTAMPTZ
+);
+
+-- جلسات تطبيق Android
+CREATE TABLE IF NOT EXISTS mobile_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT UNIQUE NOT NULL,
+    device_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    last_used_at TIMESTAMPTZ,
+    revoked_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_login_requests_expires_at ON mobile_login_requests(expires_at);
+CREATE INDEX IF NOT EXISTS idx_mobile_sessions_user_id ON mobile_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_mobile_sessions_expires_at ON mobile_sessions(expires_at);
+
 -- مفاتيح منع تكرار إنشاء الطلب
 CREATE TABLE IF NOT EXISTS order_requests (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -264,3 +294,5 @@ ALTER TABLE telegram_updates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE otp_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mobile_login_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mobile_sessions ENABLE ROW LEVEL SECURITY;
