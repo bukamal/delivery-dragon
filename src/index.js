@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { canUseRole, validatePricing, quoteDelivery, resolveCommission, settlement } from './order-policy.js';
+import { canUseRole, validatePricing, quoteDelivery, calculateCharges, settleQuoted, resolveCommission, settlement } from './order-policy.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
@@ -80,7 +80,7 @@ function createRateLimit(bucket, max, windowMs, matcher = () => true) {
   };
 }
 app.use('/api/webhook', createRateLimit('webhook', 3000, 60 * 1000));
-app.use('/api/orders', createRateLimit('orders', 20, 60 * 1000, req => req.method === 'POST' && req.path === '/'));
+app.use('/api/orders', createRateLimit('orders', 30, 60 * 1000, req => req.method === 'POST' && (req.path === '/' || req.path === '/quote')));
 app.use('/api/register', createRateLimit('register', 20, 10 * 60 * 1000));
 app.use('/api/distance', createRateLimit('distance', 60, 60 * 1000));
 app.use('/api/support/messages', createRateLimit('support', 30, 60 * 1000, req => req.method === 'POST'));
@@ -604,8 +604,24 @@ app.use('/api/rider', requireRole('rider'));
 async function getPricing() {
   const result = await pool.query('SELECT * FROM pricing_settings WHERE id=1');
   const row = result.rows[0];
-  return row ? { price_per_km: Number(row.price_per_km), minimum_delivery_fee: Number(row.minimum_delivery_fee), platform_fee: Number(row.platform_fee) }
-    : { price_per_km: PRICE_PER_KM, minimum_delivery_fee: 3000, platform_fee: PLATFORM_FIXED_FEE };
+  if (!row) {
+    return {
+      price_per_km: PRICE_PER_KM,
+      minimum_delivery_fee: 3000,
+      shop_commission_rate: 0,
+      rider_commission_rate: 0,
+      max_shop_commission: null,
+      min_rider_fee: 0
+    };
+  }
+  return {
+    price_per_km: Number(row.price_per_km),
+    minimum_delivery_fee: Number(row.minimum_delivery_fee),
+    shop_commission_rate: Number(row.shop_commission_rate ?? 0),
+    rider_commission_rate: Number(row.rider_commission_rate ?? 0),
+    max_shop_commission: row.max_shop_commission === null || row.max_shop_commission === undefined ? null : Number(row.max_shop_commission),
+    min_rider_fee: Number(row.min_rider_fee ?? 0)
+  };
 }
 app.get('/api/admin/pricing', async (req, res) => {
   try { res.json(await getPricing()); }
@@ -616,9 +632,15 @@ app.put('/api/admin/pricing', async (req, res) => {
   try { pricing = validatePricing(req.body); }
   catch (error) { return res.status(400).json({ error: error.message }); }
   try {
-    await pool.query(`INSERT INTO pricing_settings (id,price_per_km,minimum_delivery_fee,platform_fee,updated_by)
-      VALUES (1,$1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET price_per_km=$1,minimum_delivery_fee=$2,platform_fee=$3,updated_by=$4,updated_at=now()`,
-      [pricing.price_per_km, pricing.minimum_delivery_fee, pricing.platform_fee, req.dbUser.id]);
+    await pool.query(`INSERT INTO pricing_settings
+      (id,price_per_km,minimum_delivery_fee,platform_fee,shop_commission_rate,rider_commission_rate,max_shop_commission,min_rider_fee,updated_by)
+      VALUES (1,$1,$2,0,$3,$4,$5,$6,$7)
+      ON CONFLICT (id) DO UPDATE SET
+        price_per_km=$1, minimum_delivery_fee=$2, platform_fee=0,
+        shop_commission_rate=$3, rider_commission_rate=$4,
+        max_shop_commission=$5, min_rider_fee=$6,
+        updated_by=$7, updated_at=now()`,
+      [pricing.price_per_km, pricing.minimum_delivery_fee, pricing.shop_commission_rate, pricing.rider_commission_rate, pricing.max_shop_commission, pricing.min_rider_fee, req.dbUser.id]);
     res.json({ success: true });
   } catch (error) { res.status(503).json({ error: 'تعذر حفظ التسعير' }); }
 });
@@ -730,6 +752,55 @@ app.post('/api/register/rider', async (req, res) => {
     serverError(res, error);
   } finally { client.release(); }
 });
+app.post('/api/orders/quote', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const { shop_id, items, delivery_latitude, delivery_longitude } = req.body;
+    if (!shop_id || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'الطلب غير مكتمل' });
+    }
+    const normalizedItems = [];
+    for (const item of items) {
+      const qty = Number(item?.quantity);
+      if (!item || !Number.isInteger(Number(item.id)) || !Number.isInteger(qty) || qty < 1 || qty > 100) {
+        return res.status(400).json({ error: 'كمية أو منتج غير صالح' });
+      }
+      normalizedItems.push({ id: Number(item.id), quantity: qty });
+    }
+    const shopQuery = await pool.query(`SELECT s.latitude, s.longitude, s.is_open FROM shops s JOIN users u ON u.id=s.owner_id WHERE s.id=$1 AND u.role='shop' AND u.is_approved=true`, [shop_id]);
+    if (!shopQuery.rows[0] || !shopQuery.rows[0].is_open) return res.status(400).json({ error: 'المتجر غير متاح حالياً' });
+    if (!shopQuery.rows[0].latitude || !shopQuery.rows[0].longitude) return res.status(400).json({ error: 'موقع المتجر غير محدد' });
+    const destLat = Number(delivery_latitude), destLng = Number(delivery_longitude);
+    if (!Number.isFinite(destLat) || !Number.isFinite(destLng) || Math.abs(destLat) > 90 || Math.abs(destLng) > 180) {
+      return res.status(400).json({ error: 'يرجى تحديد موقع التسليم بإحداثيات صالحة' });
+    }
+    const distanceKm = await calculateDistance(shopQuery.rows[0].latitude, shopQuery.rows[0].longitude, destLat, destLng);
+    if (distanceKm === null) return res.status(500).json({ error: 'تعذر حساب المسافة' });
+    if (distanceKm > 300) return res.status(400).json({ error: 'موقع التسليم بعيد جداً عن المتجر' });
+    const pricing = await getPricing();
+    let deliveryFee;
+    try { deliveryFee = quoteDelivery(distanceKm, pricing); }
+    catch { return res.status(409).json({ error: 'يلزم ضبط تسعير التوصيل من لوحة الإدارة' }); }
+    const productIds = normalizedItems.map(i => i.id);
+    const productsResult = await pool.query(`SELECT id, name, price FROM products WHERE id = ANY($1::int[]) AND shop_id=$2 AND is_available=true`, [productIds, shop_id]);
+    const productsMap = new Map(productsResult.rows.map(p => [p.id, p]));
+    if (productsMap.size !== new Set(productIds).size) return res.status(400).json({ error: 'أحد المنتجات غير متاح' });
+    const subtotal = normalizedItems.reduce((sum, item) => {
+      const product = productsMap.get(item.id);
+      return sum + Number(product.price) * item.quantity;
+    }, 0);
+    const roundedSubtotal = Math.round(subtotal * 100) / 100;
+    res.json({
+      shop_id: Number(shop_id),
+      subtotal: roundedSubtotal,
+      distance_km: Math.round(distanceKm * 100) / 100,
+      delivery_fee: deliveryFee,
+      eta_minutes: Math.max(1, Math.ceil(distanceKm * 3)),
+      total: Math.round((roundedSubtotal + deliveryFee) * 100) / 100
+    });
+  } catch (error) { console.error('/api/orders/quote error:', error); serverError(res, error); }
+});
 app.post('/api/orders', async (req, res) => {
   let client;
   try {
@@ -802,6 +873,9 @@ app.post('/api/orders', async (req, res) => {
     const frozenItems = items.map(item => { const p = productsMap.get(item.id); if (!p) throw new Error(`المنتج ${item.id} غير موجود`); return { id: p.id, name: p.name, price: Number(p.price), quantity: item.quantity }; });
     const subtotal = frozenItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const total = subtotal + calculatedDeliveryFee;
+    let charges;
+    try { charges = calculateCharges(subtotal, calculatedDeliveryFee, pricing); }
+    catch (error) { return res.status(409).json({ error: error.message }); }
 
     client = await pool.connect();
     await client.query('BEGIN');
@@ -836,15 +910,24 @@ app.post('/api/orders', async (req, res) => {
     }
 
     const orderResult = await client.query(
-      `INSERT INTO orders (customer_id, shop_id, zone_id, items, subtotal, delivery_fee, total_price, address, city_id, delivery_latitude, delivery_longitude, status, quoted_platform_fee)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'verifying',$12) RETURNING id`,
-      [dbUser.id, shop_id, validZoneId, JSON.stringify(frozenItems), subtotal, calculatedDeliveryFee, total, address, validCityId, destLat, destLng, pricing.platform_fee]
+      `INSERT INTO orders (customer_id, shop_id, zone_id, items, subtotal, delivery_fee, total_price, address, city_id, delivery_latitude, delivery_longitude, status,
+        quoted_platform_fee, quoted_shop_commission, quoted_rider_commission,
+        quoted_shop_commission_rate, quoted_rider_commission_rate, quoted_max_shop_commission, quoted_min_rider_fee)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'verifying',$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+      [dbUser.id, shop_id, validZoneId, JSON.stringify(frozenItems), subtotal, calculatedDeliveryFee, total, address, validCityId, destLat, destLng,
+        charges.platformCommission, charges.shopCommission, charges.riderCommission,
+        pricing.shop_commission_rate, pricing.rider_commission_rate, pricing.max_shop_commission, pricing.min_rider_fee]
     );
     const orderId = orderResult.rows[0].id;
     await client.query(`UPDATE users SET pending_payment_order_id=$1 WHERE id=$2`, [orderId, dbUser.id]);
     await client.query(
       'INSERT INTO order_events (order_id, event, actor_id, details) VALUES ($1,$2,$3,$4)',
-      [orderId, 'created', dbUser.id, JSON.stringify({ subtotal, delivery_fee: calculatedDeliveryFee, total, commission: pricing.platform_fee })]
+      [orderId, 'created', dbUser.id, JSON.stringify({
+        subtotal, delivery_fee: calculatedDeliveryFee, total,
+        commission: charges.platformCommission,
+        shop_commission: charges.shopCommission,
+        rider_commission: charges.riderCommission
+      })]
     );
     if (idempotencyKey) {
       await client.query('UPDATE order_requests SET order_id=$1 WHERE user_id=$2 AND request_key=$3', [orderId, dbUser.id, idempotencyKey]);
@@ -890,7 +973,8 @@ app.get('/api/shop/orders', async (req, res) => {
       : `o.status IN ('paid', 'preparing', 'ready_for_pickup', 'delivering')`;
     const orders = await pool.query(
       `SELECT o.id, o.customer_id, o.shop_id, o.zone_id, o.rider_id, o.status, o.items, o.subtotal,
-              o.delivery_fee, o.total_price, o.address, o.city_id, o.delivery_latitude, o.delivery_longitude,
+              o.delivery_fee, o.total_price, o.shop_net, o.platform_commission, o.quoted_shop_commission,
+              o.quoted_rider_commission, o.address, o.city_id, o.delivery_latitude, o.delivery_longitude,
               o.code_verified, o.pickup_verified, o.cancel_reason, o.rider_accepted_at, o.created_at,
               u_customer.name as customer_name, u_customer.phone as customer_phone, u_rider.name as rider_name, u_rider.phone as rider_phone
        FROM orders o
@@ -1115,7 +1199,7 @@ app.get('/api/rider/available-orders', async (req, res) => {
     if (!isOnline) return res.json([]);
 
     const orders = await pool.query(
-      `SELECT o.id, o.shop_id, o.status, o.items, o.subtotal, o.delivery_fee, o.total_price,
+      `SELECT o.id, o.shop_id, o.status, o.items, o.subtotal, o.delivery_fee, o.total_price, o.quoted_rider_commission, o.quoted_platform_fee,
               o.address, o.city_id, o.delivery_latitude, o.delivery_longitude, o.created_at,
               s.shop_name, s.address as shop_address, s.latitude as shop_lat, s.longitude as shop_lng, c.name as category
        FROM orders o
@@ -1237,8 +1321,13 @@ app.post('/api/rider/complete-order', async (req, res) => {
     const o = order.rows[0];
     if (!o.code_verified) return res.status(400).json({ error: 'لم يتم تأكيد الكود من قبل الزبون بعد' });
     if (!o.pickup_verified) return res.status(400).json({ error: 'لم يتم تأكيد استلام الطلب من المتجر بعد' });
-    const platformCommission = resolveCommission(o.quoted_platform_fee, o.delivery_fee, PLATFORM_FIXED_FEE);
-    const { shopNet, riderFee } = settlement(o.subtotal, o.delivery_fee, platformCommission);
+    let platformCommission, shopNet, riderFee;
+    if (o.quoted_shop_commission === null || o.quoted_shop_commission === undefined || o.quoted_rider_commission === null || o.quoted_rider_commission === undefined) {
+      platformCommission = resolveCommission(o.quoted_platform_fee, o.delivery_fee, PLATFORM_FIXED_FEE);
+      ({ shopNet, riderFee } = settlement(o.subtotal, o.delivery_fee, platformCommission));
+    } else {
+      ({ platformCommission, shopNet, riderFee } = settleQuoted(o.subtotal, o.delivery_fee, o.quoted_shop_commission, o.quoted_rider_commission));
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -1363,7 +1452,7 @@ app.get('/api/admin/orders/:orderId/screenshot', requireAuth, async (req, res) =
     serverError(res, error);
   }
 });
-app.get('/api/admin/finance', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const summary = await pool.query(`SELECT (SELECT COALESCE(SUM(platform_commission),0) FROM orders WHERE status='completed') as total_platform_fees, (SELECT COALESCE(SUM(amount),0) FROM financial_transactions WHERE transaction_type='shop_payout' AND status='pending') as pending_shop_payouts, (SELECT COALESCE(SUM(amount),0) FROM financial_transactions WHERE transaction_type='rider_payout' AND status='pending') as pending_rider_payouts, (SELECT COALESCE(SUM(amount),0) FROM financial_transactions WHERE transaction_type IN ('shop_payout','rider_payout') AND status='paid') as paid_payouts`); res.json(summary.rows[0]); } catch(error) { serverError(res, error); } });
+app.get('/api/admin/finance', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const summary = await pool.query(`SELECT (SELECT COALESCE(SUM(platform_commission),0) FROM orders WHERE status='completed') as total_platform_fees, (SELECT COALESCE(SUM(quoted_shop_commission),0) FROM orders WHERE status='completed') as total_shop_commissions, (SELECT COALESCE(SUM(quoted_rider_commission),0) FROM orders WHERE status='completed') as total_delivery_commissions, (SELECT COALESCE(SUM(amount),0) FROM financial_transactions WHERE transaction_type='shop_payout' AND status='pending') as pending_shop_payouts, (SELECT COALESCE(SUM(amount),0) FROM financial_transactions WHERE transaction_type='rider_payout' AND status='pending') as pending_rider_payouts, (SELECT COALESCE(SUM(amount),0) FROM financial_transactions WHERE transaction_type IN ('shop_payout','rider_payout') AND status='paid') as paid_payouts`); res.json(summary.rows[0]); } catch(error) { serverError(res, error); } });
 app.get('/api/admin/payouts', async (req, res) => {
   try {
     const status = req.query.status === 'paid' ? 'paid' : 'pending';

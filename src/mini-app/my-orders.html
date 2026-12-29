@@ -131,10 +131,16 @@
           <span class="status status-${window.escapeHtml(o.status)}">${window.escapeHtml(window.statusLabel(o.status))}</span>
         </div>
         <div class="order-meta">
-          <span class="order-chip"><i data-lucide="wallet" style="width:14px;height:14px"></i> ${window.escapeHtml(window.formatMoney(o.total_price))}</span>
           ${o.address ? `<span class="order-chip"><i data-lucide="map-pin" style="width:14px;height:14px"></i> ${window.escapeHtml(o.address)}</span>` : ''}
         </div>
-        <div class="order-items">${itemsText || 'لا توجد تفاصيل'}</div>
+        <div class="order-items">
+          <div>${itemsText || 'لا توجد تفاصيل'}</div>
+          <div style="display:grid;gap:4px;margin-top:8px;padding-top:8px;border-top:1px dashed #d8e1e8;font-size:.78rem;color:#617684">
+            <div style="display:flex;justify-content:space-between"><span>المنتجات</span><span>${window.escapeHtml(window.formatMoney(o.subtotal))}</span></div>
+            <div style="display:flex;justify-content:space-between"><span>أجرة التوصيل</span><span>${window.escapeHtml(window.formatMoney(o.delivery_fee))}</span></div>
+            <div style="display:flex;justify-content:space-between;font-weight:800;color:#142833"><span>الإجمالي</span><span>${window.escapeHtml(window.formatMoney(o.total_price))}</span></div>
+          </div>
+        </div>
         <div class="order-actions">
           ${o.status==='completed'?`<button class="btn" onclick="reorder(${Number(o.id)})"><i data-lucide="rotate-ccw"></i> أعد الطلب</button>`:''}
           ${o.status==='completed'?`<button class="btn btn-outline" onclick="openModal(${Number(o.id)})"><i data-lucide="star"></i> تقييم</button>`:''}

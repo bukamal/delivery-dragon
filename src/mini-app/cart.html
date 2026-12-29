@@ -80,9 +80,10 @@
   <div class="section-title"><h2>منتجاتك</h2><span id="cartItemsCount"></span></div>
   <div id="itemsContainer"><div class="skeleton"></div></div>
   <div class="summary">
-    <div class="summary-row"><span>المجموع</span><b><span id="subtotal">0</span> ل.س</b></div>
-    <div class="summary-row"><span>التوصيل (يُحسب عند الطلب)</span><span id="deliveryFee">—</span></div>
-    <div class="summary-row total"><span>الإجمالي المبدئي</span><span><span id="total">0</span> ل.س</span></div>
+    <div class="summary-row"><span>المنتجات</span><b><span id="subtotal">0</span> ل.س</b></div>
+    <div class="summary-row"><span>أجرة التوصيل</span><span id="deliveryFee">يُحسب بعد تحديد الموقع</span></div>
+    <div class="summary-row" id="etaRow" style="display:none"><span>الوقت المتوقع</span><b><span id="etaMinutes">—</span> دقيقة</b></div>
+    <div class="summary-row total"><span id="totalLabel">الإجمالي المبدئي</span><span><span id="total">0</span> ل.س</span></div>
     <label class="field-label" for="addressInput">العنوان التفصيلي</label>
     <input type="text" id="addressInput" placeholder="مثال: دمشق - المزة - شارع...">
     <label class="field-label">موقع التسليم</label>
@@ -102,6 +103,47 @@
   let cart = JSON.parse(localStorage.getItem('dragon_cart')) || [];
   if (!cart.length) location.href = 'customer-home.html';
   const orderIdempotencyKey = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  let quoteSeq = 0;
+
+  function resetQuote() {
+    quoteSeq++;
+    const deliveryEl = document.getElementById('deliveryFee');
+    if (deliveryEl) deliveryEl.textContent = 'يُحسب بعد تحديد الموقع';
+    const etaRow = document.getElementById('etaRow');
+    if (etaRow) etaRow.style.display = 'none';
+    const label = document.getElementById('totalLabel');
+    if (label) label.textContent = 'الإجمالي المبدئي';
+  }
+
+  async function fetchQuote() {
+    const lat = document.getElementById('deliveryLat').value;
+    const lng = document.getElementById('deliveryLng').value;
+    if (!lat || !lng || !cart.length) return;
+    const seq = ++quoteSeq;
+    const deliveryEl = document.getElementById('deliveryFee');
+    deliveryEl.textContent = 'جاري حساب التوصيل...';
+    try {
+      const res = await fetch(`${API}/api/orders/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ shop_id: cart[0].shopId, items: cart.map(i => ({ id: i.id, quantity: i.quantity })), delivery_latitude: lat, delivery_longitude: lng })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'تعذر حساب التوصيل');
+      if (seq !== quoteSeq) return;
+      document.getElementById('subtotal').innerText = Number(data.subtotal).toLocaleString('ar-SY');
+      deliveryEl.textContent = Number(data.delivery_fee).toLocaleString('ar-SY') + ' ل.س';
+      document.getElementById('etaMinutes').innerText = Number(data.eta_minutes || 0);
+      document.getElementById('etaRow').style.display = '';
+      document.getElementById('total').innerText = Number(data.total).toLocaleString('ar-SY');
+      document.getElementById('totalLabel').textContent = 'الإجمالي';
+    } catch (e) {
+      if (seq !== quoteSeq) return;
+      deliveryEl.textContent = 'تعذر حساب التوصيل';
+      document.getElementById('totalLabel').textContent = 'الإجمالي المبدئي';
+      document.getElementById('etaRow').style.display = 'none';
+    }
+  }
 
   async function fetchProductImage(productId) {
     try { const res = await fetch(`${API}/api/products/${productId}`); if(res.ok) { const p = await res.json(); return p.image_url; } } catch(e) {}
@@ -136,6 +178,8 @@
     document.getElementById('cartItemsCount').textContent = `${count} قطعة`;
     document.getElementById('subtotal').innerText = Number(subtotal).toLocaleString('ar-SY');
     document.getElementById('total').innerText = Number(subtotal).toLocaleString('ar-SY');
+    resetQuote();
+    if (document.getElementById('deliveryLat').value && document.getElementById('deliveryLng').value) fetchQuote();
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
 
@@ -150,6 +194,7 @@
       const lat = pos.coords.latitude, lng = pos.coords.longitude;
       document.getElementById('deliveryLat').value = lat;
       document.getElementById('deliveryLng').value = lng;
+      fetchQuote();
       status.innerText = '✅ تم تحديد الموقع، جاري تحديد المدينة...';
       try {
         const nominatimRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=10`);

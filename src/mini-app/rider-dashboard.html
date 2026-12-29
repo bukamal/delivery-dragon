@@ -196,6 +196,10 @@
     if (document.querySelector('.rider-tab.active')?.dataset.tab === 'available') loadAvailable();
   };
 
+  function riderCommissionOf(o) {
+    if (o.quoted_rider_commission !== null && o.quoted_rider_commission !== undefined) return Number(o.quoted_rider_commission);
+    return Math.min(Number(o.quoted_platform_fee || 0), Number(o.delivery_fee || 0));
+  }
   function getCurrentPosition() { return new Promise(resolve => { if(!navigator.geolocation) return resolve(null); navigator.geolocation.getCurrentPosition(p => { currentPosition = {lat:p.coords.latitude, lng:p.coords.longitude}; resolve(currentPosition); }, () => resolve(null), {maximumAge:60000}); }); }
   function calculateDistance(lat1,lon1,lat2,lon2) { const R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180; const a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2); return (R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a))).toFixed(1); }
 
@@ -249,15 +253,17 @@
       orders.forEach(o => {
         let dist = '-', eta = '-';
         if (currentPosition && o.shop_lat && o.shop_lng) { const d = calculateDistance(currentPosition.lat, currentPosition.lng, o.shop_lat, o.shop_lng); dist = `${d} كم`; eta = `${Math.round(d * 3)} دقيقة`; }
+        const netFee = Math.max(0, Number(o.delivery_fee || 0) - riderCommissionOf(o));
         html += `<article class="rider-card">
           <div class="rider-card-head">
             <div><b>#${Number(o.id)} — ${window.escapeHtml(o.shop_name)}</b><small>${window.escapeHtml(o.category || 'متجر')} • ${window.escapeHtml(o.shop_address || '')}</small></div>
-            <span class="fee-badge">${window.escapeHtml(o.delivery_fee)} ل.س</span>
+            <span class="fee-badge">صافي ${window.escapeHtml(window.formatMoney(netFee))}</span>
           </div>
           <div class="rider-meta">
             <span class="rider-chip"><i data-lucide="map-pin"></i> ${window.escapeHtml(o.address || o.shop_address || '')}</span>
             <span class="rider-chip"><i data-lucide="route"></i> ${window.escapeHtml(dist)}</span>
             <span class="rider-chip"><i data-lucide="timer"></i> ${window.escapeHtml(eta)}</span>
+            ${riderCommissionOf(o) > 0 ? `<span class="rider-chip"><i data-lucide="receipt"></i> أجرة التوصيل ${window.escapeHtml(o.delivery_fee)} ل.س</span>` : ''}
           </div>
           <div class="rider-actions">
             <button type="button" class="btn" onclick="accept('${Number(o.id)}')"><i data-lucide="check"></i> قبول الطلب</button>
@@ -313,10 +319,11 @@
       const s = await fetch(`${API}/api/orders/${o.id}/status`, { headers:{'X-Telegram-Init-Data':tg.initData} });
       const st = await s.json();
       const progress = o.pickup_verified ? (st.code_verified ? 'done' : 'current') : '';
+      const riderNet = Math.max(0, Number(o.delivery_fee || 0) - riderCommissionOf(o));
       c.innerHTML = `<article class="rider-card">
         <div class="rider-card-head">
           <div><b>#${Number(o.id)} — ${window.escapeHtml(o.shop_name)}</b><small>${window.escapeHtml(o.shop_address || '')}</small></div>
-          <span class="fee-badge">${window.escapeHtml(o.delivery_fee)} ل.س</span>
+          <span class="fee-badge">صافي ${window.escapeHtml(window.formatMoney(riderNet))}</span>
         </div>
         <div class="progress-row"><span class="done"></span><span class="${o.pickup_verified ? 'done' : 'current'}"></span><span class="${progress}"></span></div>
         <div class="rider-meta">

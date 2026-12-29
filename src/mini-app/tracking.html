@@ -176,7 +176,10 @@
           if (order) {
             const items = window.parseOrderItems(order.items);
             const itemsText = items.map(i => `${window.escapeHtml(i.name)} ×${Number(i.quantity) || 0}`).join('، ');
-            orderItemsDiv.innerHTML = `<b>📦 الطلب:</b> ${itemsText}<br><b>💰 الإجمالي:</b> ${window.escapeHtml(order.total_price)} ل.س`;
+            orderItemsDiv.innerHTML = `<b>📦 الطلب:</b> ${itemsText}<br>
+              <span style="display:flex;justify-content:space-between;margin-top:8px"><span>المنتجات</span><span>${window.escapeHtml(order.subtotal)} ل.س</span></span>
+              <span style="display:flex;justify-content:space-between"><span>أجرة التوصيل</span><span>${window.escapeHtml(order.delivery_fee)} ل.س</span></span>
+              <span style="display:flex;justify-content:space-between;font-weight:800;margin-top:4px"><span>الإجمالي</span><span>${window.escapeHtml(order.total_price)} ل.س</span></span>`;
           } else {
             orderItemsDiv.innerHTML = '<p>تفاصيل الطلب غير متوفرة</p>';
           }

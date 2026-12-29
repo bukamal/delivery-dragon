@@ -588,3 +588,9 @@ body .support-chat-panel .chat-input-area button i { width: 19px; height: 19px; 
 }
 .support-status { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; background:#e9f7f0; color:#197a52 !important; font-size:.72rem; font-weight:750; border:1px solid #c7e8d8; white-space:nowrap; }
 .support-status::before { content:''; width:7px; height:7px; border-radius:50%; background:#2eb67d; }
+
+/* Pricing preview breakdown */
+.pricing-preview .preview-line { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed rgba(18,107,125,.18); font-size:.86rem; }
+.pricing-preview .preview-line:last-child { border-bottom:0; }
+.pricing-preview .preview-line b { white-space:nowrap; }
+.pricing-preview .preview-line.muted { color:var(--muted); font-size:.76rem; }

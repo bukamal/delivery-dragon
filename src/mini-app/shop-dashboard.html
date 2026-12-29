@@ -762,7 +762,14 @@
             ${o.rider_name ? `<span class="order-chip"><i data-lucide="bike"></i> ${window.escapeHtml(o.rider_name)}</span>` : ''}
             ${o.rider_phone ? `<a class="order-chip" href="tel:${window.escapeHtml(o.rider_phone)}" style="text-decoration:none"><i data-lucide="phone"></i> ${window.escapeHtml(o.rider_phone)}</a>` : ''}
           </div>
-          <div class="order-items"><div class="items-label">تفاصيل الطلب</div>${itemsText || 'لا توجد تفاصيل'}</div>
+          <div class="order-items"><div class="items-label">تفاصيل الطلب</div>${itemsText || 'لا توجد تفاصيل'}
+            <div style="margin-top:7px;padding-top:7px;border-top:1px dashed var(--line);font-size:.76rem;color:var(--muted)">
+              إجمالي الطلب: ${window.escapeHtml(money(o.total_price))} •
+              ${state.archived && o.status === 'completed' && o.shop_net != null
+                ? `صافي مستحقك: <b style="color:var(--success)">${window.escapeHtml(money(o.shop_net))}</b>`
+                : `صافي مستحقك التقديري: <b style="color:var(--ink)">${window.escapeHtml(money(Math.max(0, Number(o.subtotal) - Number(o.quoted_shop_commission || 0))))}</b>`}
+            </div>
+          </div>
           ${isActive ? `<div class="order-actions">
             ${o.status === 'paid' ? `<button type="button" class="m-btn m-btn-primary m-btn-sm" data-action="order-status" data-order-id="${Number(o.id)}" data-status="preparing"><i data-lucide="chef-hat"></i> قبول وبدء التحضير</button>` : ''}
             ${o.status === 'preparing' ? `<button type="button" class="m-btn m-btn-primary m-btn-sm" data-action="order-status" data-order-id="${Number(o.id)}" data-status="ready_for_pickup"><i data-lucide="package-check"></i> جاهز للتوصيل</button>` : ''}
