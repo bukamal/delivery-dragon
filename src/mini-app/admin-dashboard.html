@@ -384,6 +384,8 @@
       <a href="#" class="sidebar-link" data-page="reports"><i data-lucide="bar-chart"></i><span>التقارير</span></a>
       <a href="#" class="sidebar-link" data-page="ratings"><i data-lucide="star"></i><span>التقييمات</span></a>
       <a href="#" class="sidebar-link" data-page="support"><i data-lucide="message-circle"></i><span>الدعم</span></a>
+      <div class="sidebar-group"><span class="sidebar-group-title">الصلاحيات</span></div>
+      <a href="#" class="sidebar-link" data-page="admins"><i data-lucide="shield-check"></i><span>إدارة الأدمن</span></a>
     </nav>
   </div>
 
@@ -421,6 +423,18 @@
     <input type="hidden" id="zoneIdInput">
     <button class="btn" onclick="saveZone()" style="width:100%; margin-bottom:8px;">حفظ</button>
     <button class="btn btn-outline" onclick="closeZoneModal()" style="width:100%;">إلغاء</button>
+  </div>
+</div>
+
+<div id="adminModal" class="modal" style="display:none">
+  <div class="modal-content">
+    <h3 id="adminModalTitle" style="margin-bottom:10px;">إضافة أدمن جديد</h3>
+    <p style="color:#607482;font-size:.84rem;margin-bottom:14px;">أدخل معرف Telegram الرقمي للحساب. إذا كان الحساب موجوداً سيتم ترقيته إلى أدمن، وإن لم يكن موجوداً سيتم إنشاؤه.</p>
+    <input type="text" id="adminTelegramId" inputmode="numeric" placeholder="معرف Telegram الرقمي (مثال: 123456789)" autocomplete="off">
+    <input type="text" id="adminName" placeholder="الاسم (اختياري)" autocomplete="off">
+    <input type="tel" id="adminPhone" placeholder="رقم الهاتف (اختياري)" autocomplete="off">
+    <button class="btn btn-primary" id="saveAdminBtn" onclick="saveAdmin()" style="width:100%;margin-bottom:8px;">إضافة الأدمن</button>
+    <button class="btn btn-outline" onclick="closeAdminModal()" style="width:100%;">إلغاء</button>
   </div>
 </div>
 
@@ -493,6 +507,7 @@
       case 'reports': await loadCompletedOrders(); break;
       case 'ratings': await loadRatings(); break;
       case 'support': await loadSupportUsers(); break;
+      case 'admins': await loadAdmins(); break;
       default: contentArea.innerHTML = '<div class="empty-state">الصفحة قيد التطوير</div>';
     }
     refreshIcons();
@@ -680,6 +695,71 @@
       loadingModal.remove();
       window.showAlertMessage(`❌ ${error.message}`);
     }
+  };
+
+  async function loadAdmins() {
+    try {
+      const admins = await window.requestJson(`${API}/api/admin/admins`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      let h = `<section class="pricing-intro"><span class="eyebrow">الصلاحيات</span><h2>إدارة الأدمن</h2><p>أضف مشرفين جدداً للوحة الإدارة عبر معرف Telegram الرقمي، وراقب الحسابات المصرح لها.</p></section>
+        <button class="btn btn-primary" onclick="openAdminModal()" style="margin-bottom:16px"><i data-lucide="user-plus"></i> إضافة أدمن</button>
+        <div class="shop-grid">`;
+      admins.forEach(a => {
+        const initial = String(a.name || 'أ').trim().charAt(0) || 'أ';
+        h += `<div class="card">
+          <div class="flex" style="gap:12px;align-items:flex-start;">
+            <span class="support-avatar">${window.escapeHtml(initial)}</span>
+            <div style="flex:1;min-width:0">
+              <b>${window.escapeHtml(a.name || 'أدمن')}</b>
+              ${a.is_primary ? '<span class="badge badge-success" style="margin-inline-start:6px">أدمن رئيسي</span>' : '<span class="badge badge-warning" style="margin-inline-start:6px">أدمن</span>'}
+              <div style="color:var(--muted);font-size:.8rem;margin-top:6px;direction:ltr;text-align:right">🆔 ${window.escapeHtml(a.telegram_id)}</div>
+              ${a.phone ? `<div style="color:var(--muted);font-size:.8rem">📞 ${window.escapeHtml(a.phone)}</div>` : ''}
+              ${a.created_at ? `<div style="color:var(--muted);font-size:.74rem;margin-top:4px">📅 ${new Date(a.created_at).toLocaleDateString('ar-SY')}</div>` : ''}
+            </div>
+          </div>
+          ${a.is_primary ? '' : `<div class="flex" style="margin-top:12px;"><button class="btn btn-danger" onclick="removeAdmin(${Number(a.id)})"><i data-lucide="user-minus"></i> سحب الصلاحية</button></div>`}
+        </div>`;
+      });
+      h += admins.length ? '</div>' : '<p class="empty-state">لا يوجد أدمنة</p></div>';
+      contentArea.innerHTML = h;
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
+  }
+  window.openAdminModal = () => {
+    document.getElementById('adminTelegramId').value = '';
+    document.getElementById('adminName').value = '';
+    document.getElementById('adminPhone').value = '';
+    document.getElementById('adminModal').style.display = 'flex';
+    setTimeout(() => document.getElementById('adminTelegramId').focus(), 40);
+  };
+  window.closeAdminModal = () => { document.getElementById('adminModal').style.display = 'none'; };
+  window.saveAdmin = async () => {
+    const telegram_id = document.getElementById('adminTelegramId').value.trim();
+    const name = document.getElementById('adminName').value.trim();
+    const phone = document.getElementById('adminPhone').value.trim();
+    if (!/^\d{5,20}$/.test(telegram_id)) return window.showAlertMessage('أدخل معرف Telegram رقمياً صحيحاً');
+    const btn = document.getElementById('saveAdminBtn');
+    btn.disabled = true;
+    btn.textContent = 'جاري الإضافة...';
+    try {
+      const result = await window.requestJson(`${API}/api/admin/admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ telegram_id, name, phone })
+      });
+      closeAdminModal();
+      window.showAlertMessage(result.promoted ? '✅ تمت ترقية الحساب إلى أدمن' : '✅ تم إضافة الأدمن بنجاح');
+      await loadAdmins();
+    } catch (error) { window.showAlertMessage(error.message); }
+    finally { btn.disabled = false; btn.textContent = 'إضافة الأدمن'; }
+  };
+  window.removeAdmin = (id) => {
+    window.confirmAction('سحب صلاحية الأدمن من هذا الحساب؟', async ok => {
+      if (!ok) return;
+      try {
+        await window.requestJson(`${API}/api/admin/admins/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
+        await loadAdmins();
+      } catch (error) { window.showAlertMessage(error.message); }
+    });
   };
 
   async function loadShops() {

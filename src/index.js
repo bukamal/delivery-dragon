@@ -1453,6 +1453,63 @@ app.post('/api/admin/payouts/:transactionId/mark-paid', async (req, res) => {
     res.json({ success: true });
   } catch (error) { serverError(res, error); }
 });
+app.get('/api/admin/admins', async (req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, telegram_id, name, phone, is_approved, created_at
+       FROM users WHERE role='admin' ORDER BY created_at ASC`
+    );
+    res.json(rows.rows.map(row => ({
+      ...row,
+      is_primary: ADMIN_ID ? String(row.telegram_id) === String(ADMIN_ID) : false
+    })));
+  } catch (error) { serverError(res, error); }
+});
+app.post('/api/admin/admins', async (req, res) => {
+  try {
+    const telegramId = String(req.body?.telegram_id ?? '').trim();
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 100) : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 30) : '';
+    if (!/^\d{5,20}$/.test(telegramId)) {
+      return res.status(400).json({ error: 'أدخل معرف Telegram رقمياً صحيحاً' });
+    }
+    const existing = await pool.query('SELECT id, role FROM users WHERE telegram_id=$1', [telegramId]);
+    if (existing.rows[0]) {
+      if (existing.rows[0].role === 'admin') {
+        return res.status(409).json({ error: 'هذا الحساب أدمن بالفعل' });
+      }
+      const updated = await pool.query(
+        `UPDATE users SET role='admin', is_approved=true,
+           name=COALESCE(NULLIF($2,''), name), phone=COALESCE(NULLIF($3,''), phone)
+         WHERE id=$1 RETURNING id`,
+        [existing.rows[0].id, name, phone]
+      );
+      return res.status(200).json({ success: true, user_id: updated.rows[0].id, promoted: true });
+    }
+    const inserted = await pool.query(
+      `INSERT INTO users (telegram_id, name, phone, role, is_approved)
+       VALUES ($1, COALESCE(NULLIF($2,''), 'أدمن'), NULLIF($3,''), 'admin', true) RETURNING id`,
+      [telegramId, name, phone]
+    );
+    res.status(201).json({ success: true, user_id: inserted.rows[0].id });
+  } catch (error) { serverError(res, error); }
+});
+app.delete('/api/admin/admins/:userId', async (req, res) => {
+  try {
+    const target = await pool.query(`SELECT id, telegram_id FROM users WHERE id=$1 AND role='admin'`, [req.params.userId]);
+    if (!target.rows[0]) return res.status(404).json({ error: 'الأدمن غير موجود' });
+    if (ADMIN_ID && String(target.rows[0].telegram_id) === String(ADMIN_ID)) {
+      return res.status(403).json({ error: 'لا يمكن سحب صلاحية الأدمن الرئيسي' });
+    }
+    if (req.dbUser && target.rows[0].id === req.dbUser.id) {
+      return res.status(403).json({ error: 'لا يمكنك سحب صلاحيتك بنفسك' });
+    }
+    const count = await pool.query(`SELECT count(*)::int AS total FROM users WHERE role='admin'`);
+    if (count.rows[0].total <= 1) return res.status(409).json({ error: 'يجب أن يبقى أدمن واحد على الأقل' });
+    await pool.query(`UPDATE users SET role='customer', is_approved=true WHERE id=$1`, [target.rows[0].id]);
+    res.json({ success: true });
+  } catch (error) { serverError(res, error); }
+});
 app.get('/api/admin/shops', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const shops = await pool.query(`SELECT s.*, u.name as owner_name, u.phone as owner_phone, u.is_approved as owner_approved, c.name as category_name, ct.name as city_name FROM shops s JOIN users u ON s.owner_id=u.id LEFT JOIN shop_categories c ON s.category_id=c.id LEFT JOIN cities ct ON s.city_id=ct.id ORDER BY s.created_at DESC`); res.json(shops.rows); } catch(error) { serverError(res, error); } });
 app.post('/api/admin/users/:userId/set-approval', async (req, res) => {
   try {
