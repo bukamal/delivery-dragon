@@ -10,102 +10,268 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    * { margin:0; padding:0; box-sizing:border-box; font-family:'Tajawal', sans-serif; }
-    body { background: linear-gradient(145deg, #f5f7fa 0%, #e9ecf2 100%); color: #1e1e2f; }
-    .app-header { display:flex; align-items:center; padding:20px 24px; background:rgba(255,255,255,0.7); backdrop-filter:blur(20px); border-bottom:1px solid rgba(0,0,0,0.04); }
-    .app-header h1 { font-size:2rem; font-weight:800; background: linear-gradient(135deg, #e67e22, #f39c12); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
-    .back-btn { background:none; border:none; color:#e67e22; font-size:2rem; cursor:pointer; }
-    .online-toggle { display:flex; align-items:center; gap:10px; margin-right:auto; }
-    .switch { position:relative; display:inline-block; width:50px; height:24px; }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Tajawal',system-ui,sans-serif; color:#142833; padding-bottom:28px; }
+    .rider-header { display:flex; align-items:center; gap:11px; padding:14px 18px; position:sticky; top:0; z-index:20;
+      background:rgba(255,255,255,.88); backdrop-filter:blur(18px); border-bottom:1px solid #e1e8ee; }
+    .rider-brand { display:flex; align-items:center; gap:10px; }
+    .rider-logo { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; font-size:22px;
+      background:linear-gradient(145deg,#c9561c,#e88a35); box-shadow:0 8px 20px rgba(201,86,28,.24); }
+    .rider-brand h1 { font-size:1.2rem; font-weight:800; margin:0; }
+    .rider-brand small { display:block; color:#617684; font-size:.74rem; font-weight:500; }
+    .online-box { margin-inline-start:auto; display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px;
+      background:#f6f8fa; border:1px solid #e1e8ee; font-size:.78rem; font-weight:750; color:#617684; }
+    .online-box.on { background:#e9f7f0; border-color:#c7e8d8; color:#197a52; }
+    .online-box.off { background:#fff3ed; border-color:#f2d2c4; color:#9f3f12; }
+    .switch { position:relative; display:inline-block; width:46px; height:24px; flex:none; }
     .switch input { opacity:0; width:0; height:0; }
-    .slider { position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background:#ccc; transition:.3s; border-radius:24px; }
-    .slider:before { position:absolute; content:""; height:18px; width:18px; left:3px; bottom:3px; background:#fff; transition:.3s; border-radius:50%; }
-    input:checked + .slider { background:#27ae60; }
-    input:checked + .slider:before { transform:translateX(26px); }
-    .container { padding:20px; max-width:600px; margin:0 auto; }
-    .stats-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:20px; }
-    .stat-item { background:rgba(255,255,255,0.7); backdrop-filter:blur(16px); border-radius:20px; padding:14px; text-align:center; }
-    .stat-value { font-size:1.6rem; font-weight:800; color:#e67e22; }
-    .tabs { display:flex; gap:10px; margin-bottom:20px; }
-    .tab { flex:1; padding:14px; background:rgba(255,255,255,0.5); border-radius:40px; text-align:center; cursor:pointer; }
-    .tab.active { background:#e67e22; color:#fff; }
-    .panel { display:none; }
-    .panel.active { display:block; }
-    .order-card { background:rgba(255,255,255,0.7); backdrop-filter:blur(16px); border-radius:24px; padding:18px; margin-bottom:14px; }
-    .btn { background:#e67e22; color:#fff; border:none; padding:14px; border-radius:40px; cursor:pointer; font-weight:600; }
-    .btn-danger { background:#e74c3c; }
-    .code-box { background:#f1c40f; padding:18px; border-radius:24px; margin:18px 0; text-align:center; }
-    .code-value { font-size:2.5rem; font-weight:800; letter-spacing:10px; }
-    .map-mini { height:130px; border-radius:20px; background:#e0e4e8; margin:14px 0; }
-    .skeleton { height:140px; background:linear-gradient(90deg,#e0e4e8 25%,#f0f2f5 50%,#e0e4e8 75%); background-size:200% 100%; animation:loading 1.5s infinite; border-radius:24px; }
+    .slider { position:absolute; cursor:pointer; inset:0; background:#cfdae2; transition:.25s; border-radius:999px; }
+    .slider:before { position:absolute; content:""; height:18px; width:18px; left:3px; bottom:3px; background:#fff; transition:.25s; border-radius:50%; box-shadow:0 2px 5px rgba(0,0,0,.15); }
+    input:checked + .slider { background:#22a06b; }
+    input:checked + .slider:before { transform:translateX(22px); }
+    .rider-container { max-width:680px; margin:0 auto; padding:16px 14px; }
+    .rider-hero { border-radius:22px; padding:20px; color:#fff; margin-bottom:14px; position:relative; overflow:hidden;
+      background:linear-gradient(125deg,#173442 0%,#1d4c5d 58%,#c9561c 140%); box-shadow:0 16px 36px rgba(18,44,56,.22); }
+    .rider-hero::after { content:''; position:absolute; width:180px; height:180px; border-radius:50%; background:rgba(255,255,255,.06); top:-70px; inset-inline-start:-40px; }
+    .rider-hero .hero-inner { position:relative; z-index:1; }
+    .rider-hero .eyebrow { color:#ffd2b8; font-size:.74rem; font-weight:700; }
+    .rider-hero h2 { font-size:1.35rem; font-weight:800; margin:3px 0; }
+    .rider-hero p { color:rgba(255,255,255,.78); font-size:.84rem; }
+    .hero-stats { display:flex; gap:9px; margin-top:15px; flex-wrap:wrap; }
+    .hero-stat { flex:1; min-width:98px; padding:11px 12px; border-radius:14px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.13); }
+    .hero-stat span { display:block; font-size:.7rem; color:rgba(255,255,255,.7); }
+    .hero-stat b { font-size:1.15rem; font-weight:800; display:block; margin-top:2px; }
+    .hero-stat b .ltr { direction:ltr; display:inline-block; font-size:.78rem; font-weight:600; }
+    .rider-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin-bottom:14px; }
+    .rider-stat { background:#fff; border:1px solid #e1e8ee; border-radius:16px; padding:12px 8px; text-align:center; box-shadow:0 4px 14px rgba(20,40,51,.05); }
+    .rider-stat .stat-value { font-size:1.28rem; font-weight:800; color:#c9561c; display:block; }
+    .rider-stat small { font-size:.72rem; color:#617684; }
+    .rider-tabs { display:flex; gap:7px; overflow-x:auto; padding:2px 0 13px; scrollbar-width:none; }
+    .rider-tabs::-webkit-scrollbar { display:none; }
+    .rider-tab { flex:1 0 auto; min-width:88px; border:1px solid #e1e8ee; background:#fff; color:#617684; border-radius:999px; min-height:40px;
+      padding:8px 13px; font-weight:700; font-size:.82rem; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+    .rider-tab i { width:16px; height:16px; }
+    .rider-tab.active { background:#142833; color:#fff; border-color:#142833; box-shadow:0 8px 18px rgba(20,40,51,.16); }
+    .rider-panel { display:none; }
+    .rider-panel.active { display:block; }
+    .rider-card { background:#fff; border:1px solid #e1e8ee; border-radius:18px; padding:16px; margin-bottom:12px; box-shadow:0 8px 24px rgba(20,40,51,.06); }
+    .rider-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+    .rider-card-head b { font-size:.95rem; display:block; }
+    .rider-card-head small { color:#617684; font-size:.74rem; }
+    .fee-badge { background:#fff1e8; color:#9f3f12; border-radius:10px; padding:5px 10px; font-weight:800; font-size:.86rem; white-space:nowrap; }
+    .rider-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:11px; }
+    .rider-chip { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border-radius:9px; background:#f6f8fa; border:1px solid #e1e8ee; color:#617684; font-size:.74rem; }
+    .rider-chip i { width:14px; height:14px; }
+    .rider-actions { display:flex; gap:8px; margin-top:13px; }
+    .rider-actions .btn { flex:1; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; background:#c9561c; color:#fff; border:none; padding:11px 16px;
+      border-radius:12px; cursor:pointer; font-weight:700; font-size:.88rem; min-height:42px; }
+    .btn:hover { background:#9f3f12; }
+    .btn i { width:17px; height:17px; }
+    .btn-danger { background:#fff; color:#b52d2d; border:1px solid #e7c4c4; }
+    .btn-danger:hover { background:#fdf1f1; }
+    .btn-soft { background:#fff1e8; color:#9f3f12; }
+    .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .code-box { background:linear-gradient(145deg,#fff8ed,#fff1e8); border:1px solid #f4d7c4; border-radius:18px; padding:16px; margin:14px 0; text-align:center; }
+    .code-box .code-label { font-size:.76rem; color:#9f3f12; font-weight:700; margin-bottom:4px; }
+    .code-value { font-size:2.15rem; font-weight:800; letter-spacing:9px; color:#9f3f12; direction:ltr; line-height:1.2; }
+    .code-state { display:inline-flex; margin-top:7px; padding:4px 10px; border-radius:999px; font-size:.72rem; font-weight:700; background:#fff; border:1px solid #f0d6c5; color:#a4600a; }
+    .code-state.ok { background:#e7f5ee; color:#197a52; border-color:#c9e8d8; }
+    .map-mini { height:165px; border-radius:16px; margin:13px 0; overflow:hidden; border:1px solid #e1e8ee; background:#eef3f6; }
+    .progress-row { display:flex; gap:4px; margin:11px 0; }
+    .progress-row span { flex:1; height:5px; border-radius:99px; background:#e8eef2; }
+    .progress-row span.done { background:linear-gradient(90deg,#c9561c,#e88a35); }
+    .progress-row span.current { background:#126b7d; }
+    .empty-box { text-align:center; padding:38px 20px; border:1px dashed #c9d6de; border-radius:18px; background:rgba(255,255,255,.75); }
+    .empty-box .empty-icon { width:58px; height:58px; margin:0 auto 10px; border-radius:18px; background:#fff1e8; color:#c9561c; display:flex; align-items:center; justify-content:center; }
+    .empty-box .empty-icon i { width:25px; height:25px; }
+    .empty-box b { display:block; font-size:.98rem; margin-bottom:3px; }
+    .empty-box p { color:#617684; font-size:.8rem; }
+    .skeleton { height:136px; background:linear-gradient(90deg,#e8edf1 25%,#f6f8fa 50%,#e8edf1 75%); background-size:200% 100%; animation:loading 1.4s infinite; border-radius:18px; margin-bottom:11px; }
     @keyframes loading { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+    .error { color:#b52d2d; text-align:center; padding:18px; }
+    .section-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:11px; }
+    .section-head h2 { font-size:1.02rem; font-weight:800; }
+    .section-head p { font-size:.76rem; color:#617684; }
+    @media (max-width:560px) {
+      .rider-header { padding:11px 13px; }
+      .rider-brand small { display:none; }
+      .rider-container { padding:13px 11px; }
+      .rider-hero { padding:17px; }
+      .hero-stats { gap:7px; }
+      .hero-stat { min-width:86px; padding:9px 10px; }
+      .rider-stats { gap:7px; }
+      .rider-stat { padding:10px 5px; }
+      .code-value { font-size:1.85rem; letter-spacing:7px; }
+    }
   </style>
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-<div class="app-header">
-  <button class="back-btn" onclick="history.back()"><i data-lucide="arrow-right"></i></button>
-  <h1>🦅 لوحة السائق</h1>
-  <div class="online-toggle">
-    <span id="onlineStatus">🟢 متصل</span>
-    <label class="switch"><input type="checkbox" id="onlineSwitch" checked><span class="slider"></span></label>
+<header class="rider-header">
+  <button class="back-btn" onclick="history.back()" aria-label="رجوع"><i data-lucide="arrow-right"></i></button>
+  <div class="rider-brand">
+    <div class="rider-logo">🦅</div>
+    <div><h1>لوحة السائق</h1><small>شاهين — توصيل أذكى</small></div>
   </div>
-</div>
-<div class="container">
-  <div class="stats-grid">
-    <div class="stat-item"><span class="stat-value" id="todayOrders">0</span><br>طلبات اليوم</div>
-    <div class="stat-item"><span class="stat-value" id="todayEarnings">0</span><br>ل.س اليوم</div>
-    <div class="stat-item"><span class="stat-value" id="rating">-</span><br>التقييم</div>
+  <div class="online-box on" id="onlineBox">
+    <span id="onlineStatus">متصل</span>
+    <label class="switch" aria-label="حالة الاتصال"><input type="checkbox" id="onlineSwitch" checked><span class="slider"></span></label>
   </div>
-  <div class="tabs">
-    <div class="tab active" data-tab="available">🟢 المتاحة</div>
-    <div class="tab" data-tab="active">🔵 نشطة</div>
-    <div class="tab" data-tab="history">📋 السجل</div>
-    <div class="tab" data-tab="support">💬 الدعم</div>
+</header>
+
+<div class="rider-container">
+  <section class="rider-hero">
+    <div class="hero-inner">
+      <span class="eyebrow">ملخص اليوم</span>
+      <h2 id="heroGreeting">جاهز للانطلاق؟</h2>
+      <p>ابقَ متصلاً لتصلك الطلبات القريبة منك أولاً.</p>
+      <div class="hero-stats">
+        <div class="hero-stat"><span>أرباح اليوم</span><b><span id="heroEarnings">0</span></b></div>
+        <div class="hero-stat"><span>طلبات اليوم</span><b id="heroOrders">0</b></div>
+        <div class="hero-stat"><span>التقييم</span><b id="heroRating">-</b></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="rider-stats">
+    <div class="rider-stat"><span class="stat-value" id="todayOrders">0</span><small>طلبات مكتملة</small></div>
+    <div class="rider-stat"><span class="stat-value" id="todayEarnings">0</span><small>ل.س اليوم</small></div>
+    <div class="rider-stat"><span class="stat-value" id="rating">-</span><small>متوسط التقييم</small></div>
   </div>
-  <div id="availablePanel" class="panel active"></div>
-  <div id="activePanel" class="panel"></div>
-  <div id="historyPanel" class="panel"></div>
-  <div id="supportPanel" class="panel"><div class="card" style="text-align:center; padding:40px;"><h3>الدعم الفني</h3><button class="btn" onclick="location.href='support.html'">فتح المحادثة</button></div></div>
+
+  <nav class="rider-tabs" aria-label="أقسام لوحة السائق">
+    <button type="button" class="rider-tab active" data-tab="available"><i data-lucide="radar"></i> المتاحة</button>
+    <button type="button" class="rider-tab" data-tab="active"><i data-lucide="navigation"></i> نشطة</button>
+    <button type="button" class="rider-tab" data-tab="history"><i data-lucide="history"></i> السجل</button>
+    <button type="button" class="rider-tab" data-tab="support"><i data-lucide="headphones"></i> الدعم</button>
+  </nav>
+
+  <div id="availablePanel" class="rider-panel active"></div>
+  <div id="activePanel" class="rider-panel"></div>
+  <div id="historyPanel" class="rider-panel"></div>
+  <div id="supportPanel" class="rider-panel">
+    <div class="rider-card" style="text-align:center">
+      <div class="empty-box" style="border:0;background:transparent;padding:18px">
+        <div class="empty-icon" style="background:#e8f3f5;color:#126b7d"><i data-lucide="headphones"></i></div>
+        <b>فريق دعم شاهين جاهز لمساعدتك</b>
+        <p>لأي استفسار عن الطلبات أو المستحقات تواصل معنا مباشرة.</p>
+        <button type="button" class="btn" style="margin-top:14px" onclick="location.href='support.html'"><i data-lucide="message-circle"></i> فتح المحادثة</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
   const tg = Telegram.WebApp; tg.ready();
+  if (tg.expand) tg.expand();
   if (tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(() => history.back()); }
   const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
   let currentPosition = null;
   const onlineSwitch = document.getElementById('onlineSwitch'), onlineStatus = document.getElementById('onlineStatus');
-  
-  async function setOnlineStatus(isOnline) { await fetch(`${API}/api/rider/online-status`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({is_online:isOnline})}); }
-  (async function init() { onlineStatus.innerHTML = '🟢 متصل'; onlineSwitch.checked = true; await setOnlineStatus(true); loadStats(); loadAvailable(); })();
-  onlineSwitch.onchange = async () => { const isOnline = onlineSwitch.checked; onlineStatus.innerHTML = isOnline ? '🟢 متصل' : '🔴 غير متصل'; await setOnlineStatus(isOnline); if (document.querySelector('.tab.active').dataset.tab === 'available') loadAvailable(); };
-  
+  const onlineBox = document.getElementById('onlineBox');
+
+  function setSwitchVisual(isOnline) {
+    onlineSwitch.checked = isOnline;
+    onlineStatus.textContent = isOnline ? 'متصل' : 'غير متصل';
+    onlineBox.classList.toggle('on', isOnline);
+    onlineBox.classList.toggle('off', !isOnline);
+  }
+  async function setOnlineStatus(isOnline) {
+    await fetch(`${API}/api/rider/online-status`, { method:'POST', headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData}, body:JSON.stringify({is_online:isOnline}) });
+  }
+  (async function init() {
+    setSwitchVisual(true);
+    try { await setOnlineStatus(true); } catch {}
+    loadStats();
+    loadAvailable();
+  })();
+  onlineSwitch.onchange = async () => {
+    const isOnline = onlineSwitch.checked;
+    setSwitchVisual(isOnline);
+    try {
+      await setOnlineStatus(isOnline);
+      tg.HapticFeedback?.impactOccurred('light');
+    } catch (error) { setSwitchVisual(!isOnline); tg.showAlert('تعذر تحديث حالة الاتصال'); }
+    if (document.querySelector('.rider-tab.active')?.dataset.tab === 'available') loadAvailable();
+  };
+
   function getCurrentPosition() { return new Promise(resolve => { if(!navigator.geolocation) return resolve(null); navigator.geolocation.getCurrentPosition(p => { currentPosition = {lat:p.coords.latitude, lng:p.coords.longitude}; resolve(currentPosition); }, () => resolve(null), {maximumAge:60000}); }); }
   function calculateDistance(lat1,lon1,lat2,lon2) { const R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180; const a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2); return (R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a))).toFixed(1); }
-  
-  const tabs = document.querySelectorAll('.tab');
-  tabs.forEach(t => t.onclick = () => { tabs.forEach(x=>x.classList.remove('active')); t.classList.add('active'); document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); document.getElementById(t.dataset.tab+'Panel').classList.add('active'); if(t.dataset.tab==='available') loadAvailable(); else if(t.dataset.tab==='active') loadActive(); else if(t.dataset.tab==='history') loadHistory(); });
-  
-  async function loadStats() { const r = await fetch(`${API}/api/rider/stats`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const s = await r.json(); document.getElementById('todayOrders').innerText = s.today_orders||0; document.getElementById('todayEarnings').innerText = s.today_earnings||0; document.getElementById('rating').innerText = s.rating ? parseFloat(s.rating).toFixed(1) : '-'; }
-  
+
+  const tabs = document.querySelectorAll('.rider-tab');
+  tabs.forEach(t => t.onclick = () => {
+    tabs.forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    document.querySelectorAll('.rider-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById(t.dataset.tab + 'Panel').classList.add('active');
+    if (t.dataset.tab === 'available') loadAvailable();
+    else if (t.dataset.tab === 'active') loadActive();
+    else if (t.dataset.tab === 'history') loadHistory();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  });
+
+  async function loadStats() {
+    try {
+      const r = await fetch(`${API}/api/rider/stats`, { headers:{'X-Telegram-Init-Data':tg.initData} });
+      const s = await r.json();
+      const orders = s.today_orders || 0;
+      const earnings = s.today_earnings || 0;
+      const ratingValue = s.rating ? parseFloat(s.rating).toFixed(1) : '-';
+      document.getElementById('todayOrders').textContent = orders;
+      document.getElementById('todayEarnings').textContent = Number(earnings).toLocaleString('ar-SY');
+      document.getElementById('rating').textContent = ratingValue;
+      document.getElementById('heroEarnings').textContent = Number(earnings).toLocaleString('ar-SY') + ' ل.س';
+      document.getElementById('heroOrders').textContent = orders;
+      document.getElementById('heroRating').textContent = ratingValue;
+      document.getElementById('heroGreeting').textContent = orders > 0 ? `أنجزت ${orders} طلب اليوم` : 'جاهز للانطلاق؟';
+    } catch (error) { console.error(error); }
+  }
+
   async function loadAvailable() {
-    const c = document.getElementById('availablePanel'); c.innerHTML = '<div class="skeleton"></div>';
-    if (!onlineSwitch.checked) { c.innerHTML = '<div style="text-align:center;padding:40px"><h3>🔴 غير متصل</h3></div>'; return; }
+    const c = document.getElementById('availablePanel');
+    c.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+    if (!onlineSwitch.checked) {
+      c.innerHTML = `<div class="empty-box"><div class="empty-icon" style="background:#fff3ed;color:#9f3f12"><i data-lucide="power-off"></i></div><b>أنت غير متصل حالياً</b><p>فعّل مفتاح الاتصال في الأعلى لاستقبال الطلبات الجديدة.</p></div>`;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      return;
+    }
     try {
       await getCurrentPosition();
-      const res = await fetch(`${API}/api/rider/available-orders`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const orders = await res.json();
-      if(!orders.length) { c.innerHTML = '<div style="text-align:center;padding:40px">لا توجد طلبات متاحة</div>'; return; }
-      let html = '';
+      const res = await fetch(`${API}/api/rider/available-orders`, { headers:{'X-Telegram-Init-Data':tg.initData} });
+      const orders = await res.json();
+      if (!orders.length) {
+        c.innerHTML = `<div class="empty-box"><div class="empty-icon"><i data-lucide="radar"></i></div><b>لا توجد طلبات متاحة الآن</b><p>ستظهر الطلبات الجديدة هنا تلقائياً عند تجهيزها من المتاجر.</p></div>`;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+        return;
+      }
+      let html = `<div class="section-head"><div><h2>طلبات متاحة</h2><p>${orders.length} طلب جاهز للاستلام</p></div></div>`;
       orders.forEach(o => {
         let dist = '-', eta = '-';
-        if (currentPosition && o.shop_lat && o.shop_lng) { const d = calculateDistance(currentPosition.lat, currentPosition.lng, o.shop_lat, o.shop_lng); dist = `${d} كم`; eta = `${Math.round(d*3)} دقيقة`; }
-        html += `<div class="order-card"><div class="flex-between"><div><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.shop_name)}</div><span>${window.escapeHtml(o.delivery_fee)} ل.س</span></div><div>📍 ${window.escapeHtml(o.address||o.shop_address)}</div><div class="flex-between"><span>${dist}</span><span>${eta}</span></div><div class="flex" style="margin-top:12px;"><button class="btn" onclick="accept('${Number(o.id)}')">قبول</button><button class="btn btn-danger" onclick="reject('${Number(o.id)}')">رفض</button></div></div>`;
+        if (currentPosition && o.shop_lat && o.shop_lng) { const d = calculateDistance(currentPosition.lat, currentPosition.lng, o.shop_lat, o.shop_lng); dist = `${d} كم`; eta = `${Math.round(d * 3)} دقيقة`; }
+        html += `<article class="rider-card">
+          <div class="rider-card-head">
+            <div><b>#${Number(o.id)} — ${window.escapeHtml(o.shop_name)}</b><small>${window.escapeHtml(o.category || 'متجر')} • ${window.escapeHtml(o.shop_address || '')}</small></div>
+            <span class="fee-badge">${window.escapeHtml(o.delivery_fee)} ل.س</span>
+          </div>
+          <div class="rider-meta">
+            <span class="rider-chip"><i data-lucide="map-pin"></i> ${window.escapeHtml(o.address || o.shop_address || '')}</span>
+            <span class="rider-chip"><i data-lucide="route"></i> ${window.escapeHtml(dist)}</span>
+            <span class="rider-chip"><i data-lucide="timer"></i> ${window.escapeHtml(eta)}</span>
+          </div>
+          <div class="rider-actions">
+            <button type="button" class="btn" onclick="accept('${Number(o.id)}')"><i data-lucide="check"></i> قبول الطلب</button>
+            <button type="button" class="btn btn-danger" onclick="reject('${Number(o.id)}')"><i data-lucide="x"></i> رفض</button>
+          </div>
+        </article>`;
       });
       c.innerHTML = html;
-    } catch(e) { c.innerHTML = `<div class="error">❌ ${window.escapeHtml(e.message)}</div>`; }
-    if(typeof lucide !== 'undefined') lucide.createIcons();
+    } catch (e) {
+      c.innerHTML = `<div class="error">❌ ${window.escapeHtml(e.message)}</div>`;
+    }
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   }
-  
+
   const pendingOrders = new Set();
   async function runOrderAction(id, action, onSuccess) {
     const key = String(id);
@@ -125,26 +291,69 @@
     }
   }
   window.accept = id => runOrderAction(id, 'accept-order', async () => {
-    tg.HapticFeedback.impactOccurred('heavy');
+    tg.HapticFeedback?.impactOccurred('heavy');
     await loadStats();
     document.querySelector('[data-tab="active"]').click();
   });
   window.reject = id => window.confirmAction('رفض الطلب؟', ok => {
     if (ok) runOrderAction(id, 'reject-order', loadAvailable);
   });
-  
+
   async function loadActive() {
-    const c = document.getElementById('activePanel'); c.innerHTML = '<div class="skeleton"></div>';
-    const r = await fetch(`${API}/api/rider/active-order`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const o = await r.json();
-    if(!o) { c.innerHTML = '<div style="text-align:center;padding:40px">لا يوجد طلب نشط</div>'; return; }
-    const s = await fetch(`${API}/api/orders/${o.id}/status`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const st = await s.json();
-    c.innerHTML = `<div class="order-card"><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.shop_name)}<br>📞 ${window.escapeHtml(o.customer_phone||'')}<br>📍 ${window.escapeHtml(o.address)}<br>💰 ${window.escapeHtml(o.delivery_fee)} ل.س
-      <div class="code-box"><div>🔐 كود التأكيد</div><div class="code-value">${window.escapeHtml(o.confirmation_code||'----')}</div>${st.code_verified?'<span class="verified-badge">✅ تم التحقق</span>':'<span>⏳ بانتظار الكود</span>'}</div>
-      ${!o.pickup_verified ? '<p>⏳ بانتظار تأكيد الاستلام من المتجر</p>' : ''}
-      <button class="btn" onclick="complete(${o.id})" ${!st.code_verified || !o.pickup_verified?'disabled':''}>تم التوصيل</button>
-      <button class="btn btn-danger" onclick="cancelOrder(${o.id})">تعذر التوصيل</button>
-    </div>`;
-    if(o.shop_lat&&o.shop_lng&&o.delivery_lat&&o.delivery_lng){ setTimeout(()=>{ const mapEl=document.createElement('div'); mapEl.className='map-mini'; c.querySelector('.order-card').appendChild(mapEl); const map=L.map(mapEl).setView([o.shop_lat,o.shop_lng],13); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map); L.marker([o.shop_lat,o.shop_lng]).addTo(map).bindPopup('🏪'); L.marker([o.delivery_lat,o.delivery_lng]).addTo(map).bindPopup('📍'); },100); }
+    const c = document.getElementById('activePanel');
+    c.innerHTML = '<div class="skeleton"></div>';
+    try {
+      const r = await fetch(`${API}/api/rider/active-order`, { headers:{'X-Telegram-Init-Data':tg.initData} });
+      const o = await r.json();
+      if (!o) {
+        c.innerHTML = `<div class="empty-box"><div class="empty-icon" style="background:#e8f3f5;color:#126b7d"><i data-lucide="navigation"></i></div><b>لا يوجد طلب نشط</b><p>اقبل طلباً من قسم «المتاحة» للبدء بالتوصيل.</p></div>`;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+        return;
+      }
+      const s = await fetch(`${API}/api/orders/${o.id}/status`, { headers:{'X-Telegram-Init-Data':tg.initData} });
+      const st = await s.json();
+      const progress = o.pickup_verified ? (st.code_verified ? 'done' : 'current') : '';
+      c.innerHTML = `<article class="rider-card">
+        <div class="rider-card-head">
+          <div><b>#${Number(o.id)} — ${window.escapeHtml(o.shop_name)}</b><small>${window.escapeHtml(o.shop_address || '')}</small></div>
+          <span class="fee-badge">${window.escapeHtml(o.delivery_fee)} ل.س</span>
+        </div>
+        <div class="progress-row"><span class="done"></span><span class="${o.pickup_verified ? 'done' : 'current'}"></span><span class="${progress}"></span></div>
+        <div class="rider-meta">
+          <span class="rider-chip"><i data-lucide="map-pin"></i> ${window.escapeHtml(o.address || '')}</span>
+          ${o.customer_phone ? `<span class="rider-chip"><i data-lucide="phone"></i> ${window.escapeHtml(o.customer_phone)}</span>` : ''}
+        </div>
+        <div class="code-box">
+          <div class="code-label">كود التأكيد للعميل</div>
+          <div class="code-value">${window.escapeHtml(o.confirmation_code || '----')}</div>
+          <span class="code-state ${st.code_verified ? 'ok' : ''}">${st.code_verified ? '✓ تم التحقق من العميل' : 'بانتظار إدخال العميل'}</span>
+        </div>
+        <div class="rider-meta" style="margin-top:0">
+          <span class="rider-chip"><i data-lucide="${o.pickup_verified ? 'shield-check' : 'hourglass'}"></i> ${o.pickup_verified ? 'تم تأكيد الاستلام من المتجر' : 'بانتظار تأكيد المتجر'}</span>
+        </div>
+        <div class="rider-actions">
+          <button type="button" class="btn" onclick="complete(${Number(o.id)})" ${!st.code_verified || !o.pickup_verified ? 'disabled' : ''}><i data-lucide="check-circle"></i> تم التوصيل</button>
+          <button type="button" class="btn btn-danger" onclick="cancelOrder(${Number(o.id)})"><i data-lucide="x-circle"></i> تعذر التوصيل</button>
+        </div>
+      </article>`;
+      const shopLat = o.shop_lat, shopLng = o.shop_lng, deliveryLat = o.delivery_latitude, deliveryLng = o.delivery_longitude;
+      if (shopLat && shopLng && deliveryLat && deliveryLng) {
+        setTimeout(() => {
+          const card = c.querySelector('.rider-card');
+          if (!card) return;
+          const mapEl = document.createElement('div');
+          mapEl.className = 'map-mini';
+          card.insertBefore(mapEl, card.querySelector('.rider-actions'));
+          const map = L.map(mapEl).setView([shopLat, shopLng], 13);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+          L.marker([shopLat, shopLng]).addTo(map).bindPopup('🏪 المتجر');
+          L.marker([deliveryLat, deliveryLng]).addTo(map).bindPopup('📍 العميل');
+          const bounds = L.latLngBounds([[shopLat, shopLng], [deliveryLat, deliveryLng]]);
+          map.fitBounds(bounds.pad(0.25));
+        }, 80);
+      }
+    } catch (e) { c.innerHTML = `<div class="error">❌ ${window.escapeHtml(e.message)}</div>`; }
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   }
   window.complete = id => runOrderAction(id, 'complete-order', async () => {
     await loadStats();
@@ -156,12 +365,23 @@
       await loadAvailable();
     });
   });
-  
+
   async function loadHistory() {
-    const c = document.getElementById('historyPanel'); c.innerHTML = '<div class="skeleton"></div>';
-    const r = await fetch(`${API}/api/rider/history`,{headers:{'X-Telegram-Init-Data':tg.initData}}); const orders = await r.json();
-    c.innerHTML = orders.length ? orders.map(o=>`<div class="order-card"><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.shop_name)}<br>💰 ${window.escapeHtml(o.total_price)} ل.س<br>📅 ${new Date(o.created_at).toLocaleDateString('ar-SY')}</div>`).join('') : '<div style="text-align:center;padding:40px">لا سجل</div>';
+    const c = document.getElementById('historyPanel');
+    c.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+    try {
+      const r = await fetch(`${API}/api/rider/history`, { headers:{'X-Telegram-Init-Data':tg.initData} });
+      const orders = await r.json();
+      c.innerHTML = orders.length ? `<div class="section-head"><div><h2>سجل التوصيلات</h2><p>آخر ${orders.length} طلب مكتمل</p></div></div>` + orders.map(o => `<article class="rider-card">
+        <div class="rider-card-head">
+          <div><b>#${Number(o.id)} — ${window.escapeHtml(o.shop_name)}</b><small>${new Date(o.created_at).toLocaleDateString('ar-SY')}</small></div>
+          <span class="fee-badge">${window.escapeHtml(o.rider_fee ?? o.delivery_fee ?? 0)} ل.س</span>
+        </div>
+      </article>`).join('') : `<div class="empty-box"><div class="empty-icon" style="background:#e8f3f5;color:#126b7d"><i data-lucide="history"></i></div><b>لا يوجد سجل بعد</b><p>ستظهر هنا توصيلاتك المكتملة مع الأرباح.</p></div>`;
+    } catch (e) { c.innerHTML = `<div class="error">❌ ${window.escapeHtml(e.message)}</div>`; }
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   }
+  if (typeof lucide !== 'undefined') lucide.createIcons();
 </script>
 </body>
 </html>

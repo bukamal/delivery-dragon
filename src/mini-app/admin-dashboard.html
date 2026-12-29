@@ -389,8 +389,12 @@
 
   <div class="admin-main">
     <div class="app-header">
-      <button class="sidebar-toggle" id="sidebarToggle"><i data-lucide="menu"></i></button>
-      <h1 id="pageTitle">الرئيسية</h1>
+      <button class="sidebar-toggle" id="sidebarToggle" aria-label="فتح القائمة"><i data-lucide="menu"></i></button>
+      <div style="flex:1;min-width:0">
+        <span class="eyebrow" style="display:block;font-size:.7rem;color:var(--brand);font-weight:750">لوحة الإدارة الذكية</span>
+        <h1 id="pageTitle">الرئيسية</h1>
+      </div>
+      <button class="btn btn-outline" id="adminRefreshBtn" title="تحديث البيانات"><i data-lucide="refresh-cw"></i> تحديث</button>
     </div>
     <div class="admin-content" id="adminContent"></div>
   </div>
@@ -464,6 +468,15 @@
     };
   });
 
+  window.openAdminPage = (page) => {
+    const link = document.querySelector(`.sidebar-link[data-page="${page}"]`);
+    if (link) link.click();
+  };
+  document.getElementById('adminRefreshBtn')?.addEventListener('click', () => {
+    const page = document.querySelector('.sidebar-link.active')?.dataset.page || 'dashboard';
+    loadPage(page);
+  });
+
   async function loadPage(page) {
     contentArea.innerHTML = '<div class="skeleton"></div>';
     switch (page) {
@@ -487,32 +500,66 @@
 
   async function loadDashboard() {
     try {
-      const [statsRes, ordersRes] = await Promise.all([
-        fetch(`${API}/api/admin/stats`, { headers: { 'X-Telegram-Init-Data': tg.initData } }),
-        fetch(`${API}/api/admin/orders/pending?limit=5`, { headers: { 'X-Telegram-Init-Data': tg.initData } })
+      const headers = { 'X-Telegram-Init-Data': tg.initData };
+      const [stats, recentOrders, pendingUsers, finance] = await Promise.all([
+        window.requestJson(`${API}/api/admin/stats`, { headers }),
+        window.requestJson(`${API}/api/admin/orders/pending?limit=5`, { headers }),
+        window.requestJson(`${API}/api/admin/pending`, { headers }).catch(() => []),
+        window.requestJson(`${API}/api/admin/finance`, { headers }).catch(() => ({}))
       ]);
-      const stats = await statsRes.json();
-      const recentOrders = await ordersRes.json();
+      const pendingOrders = Array.isArray(recentOrders) ? recentOrders : [];
+      const users = Array.isArray(pendingUsers) ? pendingUsers : [];
+      const pendingApprovals = Number(stats.pending_shops || 0) + Number(stats.pending_riders || 0);
+      const alerts = [];
+      if (pendingApprovals > 0) {
+        alerts.push(`<div class="admin-alert warning"><i data-lucide="user-check"></i><span><b>${pendingApprovals} طلب تسجيل بانتظار الموافقة</b> — ${Number(stats.pending_shops || 0)} متجر و${Number(stats.pending_riders || 0)} سائق</span><button type="button" class="btn btn-outline admin-alert-action" onclick="openAdminPage('pending')">مراجعة</button></div>`);
+      }
+      if (pendingOrders.length > 0) {
+        alerts.push(`<div class="admin-alert warning"><i data-lucide="receipt-text"></i><span><b>${pendingOrders.length} طلب دفع بانتظار التأكيد</b> — راجع الإيصالات قبل اعتماد الطلبات</span><button type="button" class="btn btn-outline admin-alert-action" onclick="openAdminPage('orders')">فتح الطلبات</button></div>`);
+      }
+      if (!alerts.length) {
+        alerts.push(`<div class="admin-alert good"><i data-lucide="check-circle-2"></i><span><b>كل شيء تحت السيطرة</b> — لا توجد موافقات أو طلبات دفع معلقة حالياً</span></div>`);
+      }
+      const recentHtml = pendingOrders.length ? pendingOrders.map(o => `
+        <div class="flex-between" style="padding:12px 0;border-bottom:1px solid var(--line)">
+          <div><b>#${Number(o.id)} — ${window.escapeHtml(o.customer_name)}</b><div style="color:var(--muted);font-size:.78rem">🏪 ${window.escapeHtml(o.shop_name)}</div></div>
+          <div style="display:flex;align-items:center;gap:10px"><b>${window.escapeHtml(o.total_price)} ل.س</b><span class="badge badge-warning">بانتظار المراجعة</span></div>
+        </div>`).join('') : '<p class="empty-state" style="padding:22px">لا توجد طلبات معلقة</p>';
 
-      let html = `
+      contentArea.innerHTML = `
+        <section class="admin-hero">
+          <span class="eyebrow" style="color:#ffd2b8;font-size:.74rem;font-weight:750">نظرة شاملة</span>
+          <h2>أهلاً بك في مركز إدارة شاهين</h2>
+          <p>راقب الطلبات، اعتمد المستخدمين، وتابع المالية والتسعير من مكان واحد.</p>
+          <div class="quick-grid">
+            <button type="button" class="quick-card" onclick="openAdminPage('pending')"><i data-lucide="user-check"></i> طلبات التسجيل</button>
+            <button type="button" class="quick-card" onclick="openAdminPage('orders')"><i data-lucide="receipt-text"></i> مراجعة الطلبات</button>
+            <button type="button" class="quick-card" onclick="openAdminPage('shops')"><i data-lucide="store"></i> المتاجر</button>
+            <button type="button" class="quick-card" onclick="openAdminPage('riders')"><i data-lucide="bike"></i> السائقين</button>
+            <button type="button" class="quick-card" onclick="openAdminPage('finance')"><i data-lucide="wallet"></i> المالية والمستحقات</button>
+            <button type="button" class="quick-card" onclick="openAdminPage('pricing')"><i data-lucide="sliders-horizontal"></i> تسعير التوصيل</button>
+          </div>
+        </section>
+
         <div class="kpi-grid">
-          <div class="kpi-card"><div class="kpi-value">${stats.today_orders || 0}</div><div class="kpi-label">طلبات اليوم</div></div>
-          <div class="kpi-card"><div class="kpi-value">${stats.today_revenue || 0} ل.س</div><div class="kpi-label">إيرادات اليوم</div></div>
-          <div class="kpi-card"><div class="kpi-value">${stats.pending_shops || 0}</div><div class="kpi-label">متاجر معلقة</div></div>
-          <div class="kpi-card"><div class="kpi-value">${stats.pending_riders || 0}</div><div class="kpi-label">سائقين معلقين</div></div>
+          <div class="kpi-card"><div class="kpi-head"><span>طلبات اليوم</span><span class="kpi-icon"><i data-lucide="shopping-bag"></i></span></div><div class="kpi-value">${Number(stats.today_orders || 0)}</div><div class="kpi-label">إجمالي الطلبات المسجلة</div></div>
+          <div class="kpi-card"><div class="kpi-head"><span>إيرادات اليوم</span><span class="kpi-icon"><i data-lucide="trending-up"></i></span></div><div class="kpi-value">${window.escapeHtml(stats.today_revenue || 0)} ل.س</div><div class="kpi-label">من الطلبات المكتملة</div></div>
+          <div class="kpi-card"><div class="kpi-head"><span>عمولات المنصة</span><span class="kpi-icon"><i data-lucide="percent"></i></span></div><div class="kpi-value">${window.escapeHtml(finance.total_platform_fees || 0)} ل.س</div><div class="kpi-label">إجمالي المحصّل</div></div>
+          <div class="kpi-card"><div class="kpi-head"><span>طلبات موافقة</span><span class="kpi-icon"><i data-lucide="user-check"></i></span></div><div class="kpi-value">${pendingApprovals}</div><div class="kpi-label">${Number(stats.pending_shops || 0)} متجر • ${Number(stats.pending_riders || 0)} سائق</div></div>
         </div>
+
+        <div class="admin-alerts">${alerts.join('')}</div>
+
         <div class="card">
-          <h3 style="margin-bottom:16px;">📋 آخر طلبات بانتظار المراجعة</h3>
-          ${recentOrders.length ? recentOrders.map(o => `
-            <div class="flex-between" style="padding:12px 0; border-bottom:1px solid rgba(0,0,0,0.05);">
-              <span><b>#${Number(o.id)}</b> - ${window.escapeHtml(o.customer_name)} | ${window.escapeHtml(o.shop_name)}</span>
-              <span style="font-weight:700;">${o.total_price} ل.س</span>
-            </div>`).join('') : '<p class="empty-state" style="padding:20px;">لا توجد طلبات معلقة</p>'}
-        </div>
-      `;
-      contentArea.innerHTML = html;
+          <div class="m-section-title" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+            <div><h3 style="font-weight:800">آخر طلبات بانتظار المراجعة</h3><p style="color:var(--muted);font-size:.78rem">تأكد من وصول المبلغ قبل التأكيد</p></div>
+            <button type="button" class="btn btn-outline" onclick="openAdminPage('orders')">عرض الكل</button>
+          </div>
+          ${recentHtml}
+        </div>`;
+      refreshIcons();
     } catch (e) {
-      contentArea.innerHTML = '<div class="empty-state">❌ تعذر تحميل البيانات</div>';
+      contentArea.innerHTML = `<div class="empty-state">❌ تعذر تحميل البيانات</div>`;
     }
   }
 
