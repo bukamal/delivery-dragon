@@ -678,7 +678,7 @@ app.post('/api/register/rider', async (req, res) => {
   const client = await pool.connect();
   try {
     const tgUser = req.tgUser;
-    const { name, phone, vehicle_type } = req.body;
+    const { name, phone, vehicle_type, vehicle_number } = req.body;
     await client.query('BEGIN');
     const existingUser = (await client.query('SELECT * FROM users WHERE telegram_id=$1', [tgUser.id.toString()])).rows[0];
     if (existingUser && !['customer', 'rider'].includes(existingUser.role)) {
@@ -695,9 +695,11 @@ app.post('/api/register/rider', async (req, res) => {
       [tgUser.id.toString(), name, phone]
     );
     await client.query(
-      `INSERT INTO rider_details (user_id, vehicle_type) VALUES ($1,$2)
-       ON CONFLICT(user_id) DO UPDATE SET vehicle_type=EXCLUDED.vehicle_type`,
-      [userRes.rows[0].id, vehicle_type || 'دراجة']
+      `INSERT INTO rider_details (user_id, vehicle_type, vehicle_number) VALUES ($1,$2,$3)
+       ON CONFLICT(user_id) DO UPDATE SET
+         vehicle_type=EXCLUDED.vehicle_type,
+         vehicle_number=COALESCE(EXCLUDED.vehicle_number, rider_details.vehicle_number)`,
+      [userRes.rows[0].id, vehicle_type || 'دراجة', (typeof vehicle_number === 'string' ? vehicle_number.trim().slice(0, 30) : null) || null]
     );
     await client.query('COMMIT');
     res.status(201).json({ success: true });

@@ -8,43 +8,106 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
-    *{margin:0;padding:0;box-sizing:border-box;font-family:'Tajawal',sans-serif}
-    body{background: linear-gradient(145deg, #f5f7fa 0%, #e9ecf2 100%);color:#1e1e2f;padding:20px}
-    .app-header{display:flex;align-items:center;margin-bottom:28px}
-    .back-btn{background:none;border:none;color:#e67e22;font-size:2rem;cursor:pointer}
-    h1{font-size:2rem;font-weight:800;background: linear-gradient(135deg, #e67e22, #f39c12);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-right:12px}
-    .container{max-width:500px;margin:0 auto}
-    .form-group{margin-bottom:22px}
-    label{display:block;margin-bottom:8px;font-weight:600}
-    input,select{width:100%;padding:16px;border-radius:60px;border:1px solid rgba(0,0,0,0.08);background:rgba(255,255,255,0.7);backdrop-filter:blur(8px);font-size:16px;}
-    input:focus, select:focus{outline:none;border-color:#e67e22;box-shadow:0 0 0 3px rgba(230,126,34,0.2);}
-    .btn{background:#e67e22;color:#fff;border:none;padding:18px;border-radius:60px;width:100%;font-size:1.2rem;font-weight:700;cursor:pointer;box-shadow:0 12px 20px rgba(230,126,34,0.2);margin-top:24px;transition:0.2s;}
-    .btn:active{transform:scale(0.98);}
-    .btn:disabled{opacity:0.6;cursor:not-allowed;}
-    .error-message{color:#e74c3c;font-size:0.9rem;margin-top:6px;}
-    .note{font-size:0.8rem;color:#64748b;margin-top:6px;}
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Tajawal',system-ui,sans-serif; color:#142833; padding-bottom:26px; }
+    .reg-header { display:flex; align-items:center; gap:11px; padding:13px 18px; position:sticky; top:0; z-index:20;
+      background:rgba(255,255,255,.88); backdrop-filter:blur(18px); border-bottom:1px solid #e1e8ee; }
+    .reg-brand { display:flex; align-items:center; gap:10px; }
+    .reg-logo { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; font-size:22px;
+      background:linear-gradient(145deg,#c9561c,#e88a35); box-shadow:0 8px 20px rgba(201,86,28,.24); }
+    .reg-brand h1 { font-size:1.18rem; font-weight:800; margin:0; }
+    .reg-brand small { display:block; color:#617684; font-size:.73rem; font-weight:500; }
+    .container { padding:16px 14px; max-width:620px; margin:0 auto; }
+    .reg-hero { border-radius:22px; padding:19px; color:#fff; margin-bottom:14px; position:relative; overflow:hidden;
+      background:linear-gradient(125deg,#173442 0%,#1d4c5d 58%,#c9561c 140%); box-shadow:0 16px 36px rgba(18,44,56,.22); }
+    .reg-hero::after { content:''; position:absolute; width:180px; height:180px; border-radius:50%; background:rgba(255,255,255,.06); top:-70px; inset-inline-start:-40px; }
+    .reg-hero .inner { position:relative; z-index:1; display:flex; align-items:center; gap:13px; }
+    .reg-hero .hero-icon { width:56px; height:56px; flex:none; border-radius:17px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; }
+    .reg-hero .hero-icon i { width:27px; height:27px; }
+    .reg-hero .eyebrow { display:block; color:#ffd2b8; font-size:.73rem; font-weight:750; }
+    .reg-hero h2 { font-size:1.25rem; font-weight:800; margin:2px 0; }
+    .reg-hero p { color:rgba(255,255,255,.78); font-size:.82rem; }
+    .form-card { background:#fff; border:1px solid #e1e8ee; border-radius:20px; padding:18px; box-shadow:0 10px 28px rgba(20,40,51,.07); }
+    .form-section-title { display:flex; align-items:center; gap:7px; font-size:.88rem; font-weight:800; margin:2px 0 12px; color:#142833; }
+    .form-section-title i { width:18px; height:18px; color:#c9561c; }
+    .form-group { margin-bottom:13px; }
+    .form-group label { display:block; font-size:.8rem; font-weight:700; margin-bottom:6px; }
+    .form-group input, .form-group select { width:100%; margin:0; }
+    .note { font-size:.72rem; color:#617684; margin-top:4px; }
+    .error-message { color:#b52d2d; font-size:.76rem; margin-top:4px; min-height:16px; }
+    .pilot-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .pilot-option { position:relative; }
+    .pilot-option input { position:absolute; opacity:0; pointer-events:none; }
+    .pilot-option label { display:flex; flex-direction:column; align-items:center; gap:5px; padding:11px 6px; border-radius:14px; border:1px solid #e1e8ee; background:#f6f8fa; text-align:center; cursor:pointer; font-size:.76rem; margin:0; }
+    .pilot-option label i { width:22px; height:22px; color:#617684; }
+    .pilot-option input:checked + label { border-color:#c9561c; background:#fff1e8; color:#9f3f12; box-shadow:0 0 0 3px rgba(201,86,28,.1); }
+    .pilot-option input:checked + label i { color:#c9561c; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:linear-gradient(135deg,#c9561c,#e07a34); color:#fff; border:none; padding:14px 18px; border-radius:14px; width:100%; font-size:.98rem; font-weight:800; cursor:pointer; box-shadow:0 10px 24px rgba(201,86,28,.22); margin-top:8px; min-height:50px; }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+    .btn i { width:19px; height:19px; }
+    .success-card { background:#fff; border:1px solid #e1e8ee; border-radius:22px; padding:30px 20px; text-align:center; box-shadow:0 12px 32px rgba(20,40,51,.08); }
+    .success-icon { width:70px; height:70px; margin:0 auto 12px; border-radius:21px; background:#e7f5ee; color:#197a52; display:flex; align-items:center; justify-content:center; }
+    .success-icon i { width:32px; height:32px; }
+    .success-card h2 { font-size:1.22rem; font-weight:800; margin-bottom:5px; }
+    .success-card p { color:#617684; font-size:.86rem; margin-bottom:18px; }
+    @media (max-width:560px) { .reg-header { padding:11px 13px; } .container { padding:13px 11px; } .form-card { padding:15px; } }
   </style>
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-<div class="app-header"><button class="back-btn" onclick="history.back()"><i data-lucide="arrow-right"></i></button><h1>🦅 تسجيل سائق</h1></div>
-<div class="container"><form id="registrationForm">
-  <div class="form-group"><label>اسمك الكامل</label><input type="text" id="name" placeholder="مثال: أحمد محمد" required></div>
-  <div class="form-group"><label>رقم الهاتف</label><input type="tel" id="phone" placeholder="09xxxxxxxx" inputmode="numeric" required><div class="note">يجب أن يكون 10 أرقام</div><div id="phoneError" class="error-message"></div></div>
-  <div class="form-group"><label>نوع المركبة</label><select id="vehicle"><option value="دراجة نارية">🏍️ دراجة نارية</option><option value="سيارة">🚗 سيارة</option><option value="دراجة هوائية">🚲 دراجة هوائية</option></select></div>
-  <div class="form-group"><label>رقم اللوحة</label><input type="text" id="plateNumber" placeholder="مثال: 123456 أو أ ب ج 123" required><div class="note">أرقام وحروف عربية/إنجليزية</div><div id="plateError" class="error-message"></div></div>
-  <button type="submit" class="btn" id="submitBtn">تقديم الطلب</button>
-</form></div>
+<header class="reg-header">
+  <button class="back-btn" onclick="history.back()" aria-label="رجوع"><i data-lucide="arrow-right"></i></button>
+  <div class="reg-brand">
+    <div class="reg-logo">🦅</div>
+    <div><h1>التسجيل كسائق</h1><small>انضم إلى أسطول شاهين</small></div>
+  </div>
+</header>
+<div class="container" id="regContainer">
+  <section class="reg-hero">
+    <div class="inner">
+      <div class="hero-icon"><i data-lucide="bike"></i></div>
+      <div>
+        <span class="eyebrow">فرصة عمل مرنة</span>
+        <h2>اكسب يومياً مع شاهين</h2>
+        <p>أكمل بياناتك وسيراجع فريق الإدارة طلبك خلال وقت قصير.</p>
+      </div>
+    </div>
+  </section>
+  <form class="form-card" id="registrationForm" novalidate>
+    <div class="form-section-title"><i data-lucide="user"></i> المعلومات الشخصية</div>
+    <div class="form-group">
+      <label for="name">اسمك الكامل</label>
+      <input type="text" id="name" placeholder="مثال: أحمد محمد" maxlength="100" autocomplete="name" required>
+    </div>
+    <div class="form-group">
+      <label for="phone">رقم الهاتف</label>
+      <input type="tel" id="phone" placeholder="09xxxxxxxx" inputmode="numeric" maxlength="10" autocomplete="tel" required>
+      <div class="note">يجب أن يكون 10 أرقام</div>
+      <div id="phoneError" class="error-message"></div>
+    </div>
+    <div class="form-section-title" style="margin-top:16px"><i data-lucide="bike"></i> بيانات المركبة</div>
+    <div class="form-group">
+      <label>نوع المركبة</label>
+      <div class="pilot-grid" id="vehicleGroup">
+        <div class="pilot-option"><input type="radio" name="vehicleType" id="vehicleBike" value="دراجة نارية" checked><label for="vehicleBike"><i data-lucide="bike"></i> دراجة نارية</label></div>
+        <div class="pilot-option"><input type="radio" name="vehicleType" id="vehicleCar" value="سيارة"><label for="vehicleCar"><i data-lucide="car"></i> سيارة</label></div>
+        <div class="pilot-option"><input type="radio" name="vehicleType" id="vehicleCycle" value="دراجة هوائية"><label for="vehicleCycle"><i data-lucide="bike"></i> دراجة هوائية</label></div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="plateNumber">رقم اللوحة</label>
+      <input type="text" id="plateNumber" placeholder="مثال: 123456 أو أ ب ج 123" maxlength="20" autocomplete="off" required>
+      <div class="note">أرقام وحروف عربية/إنجليزية</div>
+      <div id="plateError" class="error-message"></div>
+    </div>
+    <button type="submit" class="btn" id="submitBtn"><i data-lucide="send"></i> تقديم الطلب</button>
+  </form>
+</div>
 <script>
   const tg = Telegram.WebApp;
   tg.ready();
   tg.expand();
-  if (tg.BackButton) {
-    tg.BackButton.show();
-    tg.BackButton.onClick(() => history.back());
-  }
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-
+  if (tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(() => history.back()); }
   const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
   const form = document.getElementById('registrationForm');
   const submitBtn = document.getElementById('submitBtn');
@@ -52,97 +115,55 @@
   const plateInput = document.getElementById('plateNumber');
   const phoneError = document.getElementById('phoneError');
   const plateError = document.getElementById('plateError');
+  if (typeof lucide !== 'undefined') lucide.createIcons();
 
-  function validatePhone(phone) {
-    const phoneRegex = /^\d{10}$/;
-    return phoneRegex.test(phone);
-  }
-
-  function validatePlate(plate) {
-    const plateRegex = /^[\u0621-\u064A\u0660-\u0669a-zA-Z0-9\s]{4,20}$/;
-    return plateRegex.test(plate.trim());
-  }
+  function validatePhone(phone) { return /^\d{10}$/.test(phone); }
+  function validatePlate(plate) { return /^[\u0621-\u064A\u0660-\u0669a-zA-Z0-9\s]{4,20}$/.test(plate.trim()); }
 
   phoneInput.addEventListener('input', () => {
-    const phone = phoneInput.value.trim();
-    if (phone && !validatePhone(phone)) {
-      phoneError.textContent = 'رقم الهاتف يجب أن يكون 10 أرقام';
-    } else {
-      phoneError.textContent = '';
-    }
+    phoneInput.value = phoneInput.value.replace(/\D/g, '').slice(0,10);
+    phoneError.textContent = phoneInput.value && !validatePhone(phoneInput.value) ? 'رقم الهاتف يجب أن يكون 10 أرقام' : '';
   });
-
   plateInput.addEventListener('input', () => {
-    const plate = plateInput.value.trim();
-    if (plate && !validatePlate(plate)) {
-      plateError.textContent = 'رقم اللوحة يجب أن يحتوي على 4 محارف على الأقل (أرقام وحروف)';
-    } else {
-      plateError.textContent = '';
-    }
+    plateError.textContent = plateInput.value && !validatePlate(plateInput.value) ? 'رقم اللوحة يجب أن يحتوي على 4 محارف على الأقل' : '';
   });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-
     const name = document.getElementById('name').value.trim();
     const phone = phoneInput.value.trim();
-    const vehicleType = document.getElementById('vehicle').value;
+    const vehicleType = document.querySelector('input[name="vehicleType"]:checked')?.value || 'دراجة نارية';
     const plateNumber = plateInput.value.trim();
-
-    if (!name) {
-      tg.showAlert('يرجى إدخال الاسم');
-      return;
-    }
-    if (!validatePhone(phone)) {
-      phoneError.textContent = 'رقم الهاتف غير صحيح (يجب أن يكون 10 أرقام)';
-      tg.showAlert('رقم الهاتف غير صحيح');
-      return;
-    }
-    if (!validatePlate(plateNumber)) {
-      plateError.textContent = 'رقم اللوحة غير صحيح';
-      tg.showAlert('رقم اللوحة غير صحيح');
-      return;
-    }
-
+    if (!name) return tg.showAlert('يرجى إدخال الاسم');
+    if (!validatePhone(phone)) { phoneError.textContent = 'رقم الهاتف غير صحيح (10 أرقام)'; return tg.showAlert('رقم الهاتف غير صحيح'); }
+    if (!validatePlate(plateNumber)) { plateError.textContent = 'رقم اللوحة غير صحيح'; return tg.showAlert('رقم اللوحة غير صحيح'); }
     submitBtn.disabled = true;
-    submitBtn.textContent = 'جاري التقديم...';
+    submitBtn.textContent = 'جاري تقديم الطلب...';
     tg.MainButton.showProgress();
-
     try {
       const response = await fetch(`${API}/api/register/rider`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Telegram-Init-Data': tg.initData
-        },
-        body: JSON.stringify({
-          name: name,
-          phone: phone,
-          vehicle_type: vehicleType,
-          vehicle_number: plateNumber
-        })
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+        body: JSON.stringify({ name, phone, vehicle_type: vehicleType, vehicle_number: plateNumber })
       });
-
       const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'فشل تسجيل الطلب');
-      }
-
-      tg.HapticFeedback.notificationOccurred('success');
-      tg.showPopup({
-        title: '✅ تم تقديم الطلب',
-        message: 'سيراجع الأدمن طلبك وسيتم إعلامك عند الموافقة.'
-      }, (buttonId) => {
-        tg.close();
-      });
-
+      if (!response.ok) throw new Error(data.error || 'فشل تسجيل الطلب');
+      tg.HapticFeedback?.notificationOccurred('success');
+      document.getElementById('regContainer').innerHTML = `<div class="success-card">
+        <div class="success-icon"><i data-lucide="check-circle-2"></i></div>
+        <h2>✅ تم تقديم طلبك بنجاح</h2>
+        <p>سيراجع فريق الإدارة بياناتك وسيتم إعلامك فور الموافقة على حسابك كسائق.</p>
+        <button class="btn" onclick="Telegram.WebApp.close()"><i data-lucide="check"></i> حسنًا</button>
+      </div>`;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
     } catch (error) {
       console.error('Registration error:', error);
-      tg.HapticFeedback.notificationOccurred('error');
+      tg.HapticFeedback?.notificationOccurred('error');
       tg.showAlert(`❌ ${error.message}`);
-    } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'تقديم الطلب';
+      submitBtn.innerHTML = '<i data-lucide="send"></i> تقديم الطلب';
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    } finally {
       tg.MainButton.hideProgress();
     }
   });

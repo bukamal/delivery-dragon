@@ -8,47 +8,179 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
-    *{margin:0;padding:0;box-sizing:border-box;font-family:'Tajawal',sans-serif}
-    body{background: linear-gradient(145deg, #f5f7fa 0%, #e9ecf2 100%);color:#1e1e2f;padding:20px}
-    .app-header{display:flex;align-items:center;margin-bottom:28px}
-    .back-btn{background:none;border:none;color:#e67e22;font-size:2rem;cursor:pointer}
-    h1{font-size:2rem;font-weight:800;background: linear-gradient(135deg, #e67e22, #f39c12);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-right:12px}
-    .container{max-width:500px;margin:0 auto}
-    .form-group{margin-bottom:22px}
-    label{display:block;margin-bottom:8px;font-weight:600}
-    input,select{width:100%;padding:16px;border-radius:60px;border:1px solid rgba(0,0,0,0.08);background:rgba(255,255,255,0.7);backdrop-filter:blur(8px)}
-    .btn{background:#e67e22;color:#fff;border:none;padding:18px;border-radius:60px;width:100%;font-size:1.2rem;font-weight:700;cursor:pointer;box-shadow:0 12px 20px rgba(230,126,34,0.2);margin-top:24px}
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Tajawal',system-ui,sans-serif; color:#142833; padding-bottom:26px; }
+    .reg-header { display:flex; align-items:center; gap:11px; padding:13px 18px; position:sticky; top:0; z-index:20;
+      background:rgba(255,255,255,.88); backdrop-filter:blur(18px); border-bottom:1px solid #e1e8ee; }
+    .reg-brand { display:flex; align-items:center; gap:10px; }
+    .reg-logo { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; font-size:22px;
+      background:linear-gradient(145deg,#c9561c,#e88a35); box-shadow:0 8px 20px rgba(201,86,28,.24); }
+    .reg-brand h1 { font-size:1.18rem; font-weight:800; margin:0; }
+    .reg-brand small { display:block; color:#617684; font-size:.73rem; font-weight:500; }
+    .container { padding:16px 14px; max-width:620px; margin:0 auto; }
+    .reg-hero { border-radius:22px; padding:19px; color:#fff; margin-bottom:14px; position:relative; overflow:hidden;
+      background:linear-gradient(125deg,#173442 0%,#1d4c5d 58%,#c9561c 140%); box-shadow:0 16px 36px rgba(18,44,56,.22); }
+    .reg-hero::after { content:''; position:absolute; width:180px; height:180px; border-radius:50%; background:rgba(255,255,255,.06); top:-70px; inset-inline-start:-40px; }
+    .reg-hero .inner { position:relative; z-index:1; display:flex; align-items:center; gap:13px; }
+    .reg-hero .hero-icon { width:56px; height:56px; flex:none; border-radius:17px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; }
+    .reg-hero .hero-icon i { width:27px; height:27px; }
+    .reg-hero .eyebrow { display:block; color:#ffd2b8; font-size:.73rem; font-weight:750; }
+    .reg-hero h2 { font-size:1.25rem; font-weight:800; margin:2px 0; }
+    .reg-hero p { color:rgba(255,255,255,.78); font-size:.82rem; }
+    .form-card { background:#fff; border:1px solid #e1e8ee; border-radius:20px; padding:18px; box-shadow:0 10px 28px rgba(20,40,51,.07); }
+    .form-section-title { display:flex; align-items:center; gap:7px; font-size:.88rem; font-weight:800; margin:2px 0 12px; color:#142833; }
+    .form-section-title i { width:18px; height:18px; color:#c9561c; }
+    .form-group { margin-bottom:13px; }
+    .form-group label { display:block; font-size:.8rem; font-weight:700; margin-bottom:6px; }
+    .form-group input, .form-group select { width:100%; margin:0; }
+    .note { font-size:.72rem; color:#617684; margin-top:4px; }
+    .error-message { color:#b52d2d; font-size:.76rem; margin-top:4px; min-height:16px; }
+    .coords-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:9px; }
+    .locate-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:#126b7d; color:#fff; border:none; padding:13px 16px; border-radius:13px; width:100%; cursor:pointer; font-weight:750; font-size:.88rem; min-height:46px; }
+    .locate-btn i { width:18px; height:18px; }
+    .locate-btn:disabled { opacity:.55; }
+    .location-status { border-radius:13px; padding:10px 12px; background:#f6f8fa; border:1px solid #e1e8ee; color:#617684; font-size:.8rem; margin-top:9px; line-height:1.7; }
+    .location-status.ok { background:#e7f5ee; border-color:#c9e8d8; color:#197a52; }
+    .location-status.err { background:#fdecec; border-color:#f0c9c9; color:#b52d2d; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:linear-gradient(135deg,#c9561c,#e07a34); color:#fff; border:none; padding:14px 18px; border-radius:14px; width:100%; font-size:.98rem; font-weight:800; cursor:pointer; box-shadow:0 10px 24px rgba(201,86,28,.22); margin-top:8px; min-height:50px; }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+    .btn i { width:19px; height:19px; }
+    .success-card { background:#fff; border:1px solid #e1e8ee; border-radius:22px; padding:30px 20px; text-align:center; box-shadow:0 12px 32px rgba(20,40,51,.08); }
+    .success-icon { width:70px; height:70px; margin:0 auto 12px; border-radius:21px; background:#e7f5ee; color:#197a52; display:flex; align-items:center; justify-content:center; }
+    .success-icon i { width:32px; height:32px; }
+    .success-card h2 { font-size:1.22rem; font-weight:800; margin-bottom:5px; }
+    .success-card p { color:#617684; font-size:.86rem; margin-bottom:18px; }
+    @media (max-width:560px) { .reg-header { padding:11px 13px; } .container { padding:13px 11px; } .form-card { padding:15px; } .coords-grid { grid-template-columns:1fr; } }
   </style>
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-<div class="app-header"><button class="back-btn" onclick="history.back()"><i data-lucide="arrow-right"></i></button><h1>🦅 تسجيل متجر</h1></div>
-<div class="container"><form id="f">
-  <div class="form-group"><label>اسمك</label><input id="name" required></div>
-  <div class="form-group"><label>اسم المتجر</label><input id="shop" required></div>
-  <div class="form-group"><label>رقم الهاتف</label><input type="tel" id="phone" required></div>
-  <div class="form-group"><label>المدينة</label><select id="city" required></select></div>
-  <div class="form-group"><label>العنوان</label><input id="addr" required></div>
-  <div class="form-group"><label>الفئة</label><select id="cat" required></select></div>
-  <div class="form-group"><label>موقع المتجر</label><button type="button" id="locateBtn" class="btn" onclick="getLocation()" style="margin-top:0;">📍 تحديد الموقع</button><p id="locStatus" role="status" aria-live="polite" style="margin-top:8px;color:#607482;font-size:.9rem;">اضغط لتحديد موقعك تلقائياً أو أدخل الإحداثيات يدوياً.</p><div style="display:flex;gap:8px;margin-top:8px;"><input id="lat" type="number" step="any" inputmode="decimal" placeholder="خط العرض" aria-label="خط العرض" style="flex:1;min-width:0;"><input id="lng" type="number" step="any" inputmode="decimal" placeholder="خط الطول" aria-label="خط الطول" style="flex:1;min-width:0;"></div></div>
-  <button type="submit" class="btn">تقديم الطلب</button>
-</form></div>
+<header class="reg-header">
+  <button class="back-btn" onclick="history.back()" aria-label="رجوع"><i data-lucide="arrow-right"></i></button>
+  <div class="reg-brand">
+    <div class="reg-logo">🦅</div>
+    <div><h1>التسجيل كمتجر</h1><small>اعرض منتجاتك على شاهين</small></div>
+  </div>
+</header>
+<div class="container" id="shopRegContainer">
+  <section class="reg-hero">
+    <div class="inner">
+      <div class="hero-icon"><i data-lucide="store"></i></div>
+      <div>
+        <span class="eyebrow">انضم إلى شركاء شاهين</span>
+        <h2>وسّع مبيعاتك معنا</h2>
+        <p>أدخل بيانات متجرك وموقعه، وسيراجع فريق الإدارة طلبك قريباً.</p>
+      </div>
+    </div>
+  </section>
+  <form class="form-card" id="f" novalidate>
+    <div class="form-section-title"><i data-lucide="user"></i> بيانات المالك</div>
+    <div class="form-group"><label for="name">اسمك الكامل</label><input id="name" type="text" maxlength="100" placeholder="اسم صاحب المتجر" autocomplete="name" required></div>
+    <div class="form-group"><label for="phone">رقم الهاتف</label><input type="tel" id="phone" inputmode="tel" maxlength="30" placeholder="09xxxxxxxx" autocomplete="tel" required></div>
+
+    <div class="form-section-title" style="margin-top:16px"><i data-lucide="store"></i> بيانات المتجر</div>
+    <div class="form-group"><label for="shop">اسم المتجر</label><input id="shop" type="text" maxlength="120" placeholder="مثال: مطعم الشام" required></div>
+    <div class="form-group"><label for="city">المدينة</label><select id="city" required><option value="">جاري تحميل المدن...</option></select></div>
+    <div class="form-group"><label for="cat">الفئة</label><select id="cat" required><option value="">جاري تحميل الفئات...</option></select></div>
+    <div class="form-group"><label for="addr">العنوان التفصيلي</label><input id="addr" type="text" maxlength="200" placeholder="الحي، الشارع، أقرب معلم" required></div>
+
+    <div class="form-section-title" style="margin-top:16px"><i data-lucide="map-pin"></i> موقع المتجر</div>
+    <button type="button" id="locateBtn" class="locate-btn" onclick="getLocation()"><i data-lucide="locate-fixed"></i> تحديد الموقع تلقائياً</button>
+    <div id="locStatus" class="location-status" role="status" aria-live="polite">اضغط لتحديد موقعك تلقائياً أو أدخل الإحداثيات يدوياً.</div>
+    <div class="coords-grid">
+      <input id="lat" type="number" step="any" inputmode="decimal" placeholder="خط العرض" aria-label="خط العرض">
+      <input id="lng" type="number" step="any" inputmode="decimal" placeholder="خط الطول" aria-label="خط الطول">
+    </div>
+    <button type="submit" class="btn" id="shopSubmitBtn"><i data-lucide="send"></i> تقديم الطلب</button>
+  </form>
+</div>
 <script>
-const tg=Telegram.WebApp;tg.ready();tg.BackButton.show();tg.BackButton.onClick(()=>history.back());
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+if (tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(() => history.back()); }
 const API = window.SHAHIN_API || 'https://delivery-dragon.vercel.app';
-function setLocStatus(text){ document.getElementById('locStatus').innerText=text; }
-function getLocation(){
-  const btn=document.getElementById('locateBtn');
-  if(!navigator.geolocation){ setLocStatus('❌ المتصفح لا يدعم تحديد الموقع. أدخل الإحداثيات يدوياً.'); tg.showAlert('المتصفح لا يدعم تحديد الموقع، أدخل الإحداثيات يدوياً'); return; }
-  btn.disabled=true; setLocStatus('⏳ جاري تحديد الموقع...');
+function setLocStatus(text, state) {
+  const el = document.getElementById('locStatus');
+  el.textContent = text;
+  el.className = 'location-status' + (state ? ' ' + state : '');
+}
+function getLocation() {
+  const btn = document.getElementById('locateBtn');
+  if (!navigator.geolocation) { setLocStatus('❌ المتصفح لا يدعم تحديد الموقع. أدخل الإحداثيات يدوياً.', 'err'); tg.showAlert('أدخل الإحداثيات يدوياً'); return; }
+  btn.disabled = true;
+  setLocStatus('⏳ جاري تحديد الموقع...', '');
   navigator.geolocation.getCurrentPosition(
-    p=>{ document.getElementById('lat').value=p.coords.latitude.toFixed(6); document.getElementById('lng').value=p.coords.longitude.toFixed(6); btn.disabled=false; setLocStatus('✅ تم تحديد الموقع'); tg.showAlert('✅ تم تحديد الموقع'); },
-    err=>{ btn.disabled=false; const msg=err.code===1?'تم رفض إذن الموقع. اسمح بالوصول للموقع أو أدخله يدوياً.':err.code===3?'انتهت مهلة تحديد الموقع. حاول مجدداً أو أدخله يدوياً.':'تعذر تحديد الموقع. أدخله يدوياً.'; setLocStatus('❌ '+msg); tg.showAlert('❌ '+msg); },
-    {enableHighAccuracy:true, timeout:15000, maximumAge:60000}
+    p => {
+      document.getElementById('lat').value = p.coords.latitude.toFixed(6);
+      document.getElementById('lng').value = p.coords.longitude.toFixed(6);
+      btn.disabled = false;
+      setLocStatus('✅ تم تحديد موقع المتجر بنجاح', 'ok');
+      tg.HapticFeedback?.notificationOccurred('success');
+    },
+    err => {
+      btn.disabled = false;
+      const msg = err.code === 1 ? 'تم رفض إذن الموقع. اسمح بالوصول أو أدخل الإحداثيات يدوياً.' : err.code === 3 ? 'انتهت مهلة تحديد الموقع. حاول مجدداً.' : 'تعذر تحديد الموقع. أدخله يدوياً.';
+      setLocStatus('❌ ' + msg, 'err');
+      tg.showAlert(msg);
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
   );
 }
-(async function load(){ try{ const [cats,cities]=await Promise.all([fetch(`${API}/api/categories`),fetch(`${API}/api/cities`)]); const c=await cats.json(), ci=await cities.json(); const cs=document.getElementById('cat'), cis=document.getElementById('city'); c.forEach(x=>cs.add(new Option(x.name,x.id))); ci.forEach(x=>cis.add(new Option(x.name,x.id))); }catch(e){ tg.showAlert('تعذر تحميل الفئات والمدن، حاول لاحقاً'); } })();
-document.getElementById('f').onsubmit=async e=>{ e.preventDefault(); const lat=Number(document.getElementById('lat').value), lng=Number(document.getElementById('lng').value); if(!document.getElementById('lat').value || !document.getElementById('lng').value || !Number.isFinite(lat) || !Number.isFinite(lng)) return tg.showAlert('يرجى تحديد موقع المتجر أو إدخال الإحداثيات'); const d={ name:document.getElementById('name').value, shop_name:document.getElementById('shop').value, phone:document.getElementById('phone').value, address:document.getElementById('addr').value, city_id:document.getElementById('city').value, category_id:document.getElementById('cat').value, latitude:lat, longitude:lng }; tg.MainButton.showProgress(); try{ const r=await fetch(`${API}/api/register/shop`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify(d)}); if(!r.ok) throw new Error((await r.json()).error); tg.showAlert('✅ تم تقديم الطلب!'); tg.close(); }catch(e){ tg.MainButton.hideProgress(); tg.showAlert('❌ '+e.message); } };
+(async function load() {
+  try {
+    const [catsRes, citiesRes] = await Promise.all([fetch(`${API}/api/categories`), fetch(`${API}/api/cities`)]);
+    const cats = await catsRes.json(), cities = await citiesRes.json();
+    const cs = document.getElementById('cat'), cis = document.getElementById('city');
+    cs.innerHTML = '<option value="">اختر الفئة...</option>';
+    cis.innerHTML = '<option value="">اختر المدينة...</option>';
+    cats.forEach(x => cs.add(new Option(x.name, x.id)));
+    cities.forEach(x => cis.add(new Option(x.name, x.id)));
+  } catch (e) {
+    setLocStatus('تعذر تحميل المدن والفئات، تحقق من الاتصال.', 'err');
+    tg.showAlert('تعذر تحميل الفئات والمدن، حاول لاحقاً');
+  }
+})();
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const name = document.getElementById('name').value.trim();
+  const shop = document.getElementById('shop').value.trim();
+  const phone = document.getElementById('phone').value.trim();
+  const city = document.getElementById('city').value;
+  const cat = document.getElementById('cat').value;
+  const addr = document.getElementById('addr').value.trim();
+  const latVal = document.getElementById('lat').value, lngVal = document.getElementById('lng').value;
+  const lat = Number(latVal), lng = Number(lngVal);
+  if (!name || !shop || !phone || !city || !cat || !addr) return tg.showAlert('يرجى تعبئة جميع الحقول المطلوبة');
+  if (!latVal || !lngVal || !Number.isFinite(lat) || !Number.isFinite(lng)) return tg.showAlert('يرجى تحديد موقع المتجر أو إدخال الإحداثيات');
+  const btn = document.getElementById('shopSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'جاري تقديم الطلب...';
+  tg.MainButton.showProgress();
+  try {
+    const r = await fetch(`${API}/api/register/shop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+      body: JSON.stringify({ name, shop_name: shop, phone, address: addr, city_id: city, category_id: cat, latitude: lat, longitude: lng })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'فشل تسجيل المتجر');
+    tg.HapticFeedback?.notificationOccurred('success');
+    document.getElementById('shopRegContainer').innerHTML = `<div class="success-card">
+      <div class="success-icon"><i data-lucide="check-circle-2"></i></div>
+      <h2>✅ تم تقديم طلب المتجر</h2>
+      <p>سيراجع فريق الإدارة بيانات متجرك وسيتم إعلامك عند الموافقة.</p>
+      <button class="btn" onclick="Telegram.WebApp.close()"><i data-lucide="check"></i> حسنًا</button>
+    </div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  } catch (err) {
+    tg.showAlert('❌ ' + err.message);
+    btn.disabled = false;
+    btn.innerHTML = '<i data-lucide="send"></i> تقديم الطلب';
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  } finally {
+    tg.MainButton.hideProgress();
+  }
+};
+if (typeof lucide !== 'undefined') lucide.createIcons();
 </script>
 </body>
 </html>

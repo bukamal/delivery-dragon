@@ -8,44 +8,89 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
-    * { margin:0; padding:0; box-sizing:border-box; font-family:'Tajawal', sans-serif; }
-    body { background: linear-gradient(145deg, #f5f7fa 0%, #e9ecf2 100%); color: #1e1e2f; padding-bottom:24px; }
-    .app-header { display:flex; align-items:center; padding:20px 24px; background: rgba(255,255,255,0.7); backdrop-filter: blur(20px); border-bottom:1px solid rgba(0,0,0,0.04); position:sticky; top:0; z-index:10; }
-    .app-header h1 { font-size:2.2rem; font-weight:800; background: linear-gradient(135deg, #e67e22, #f39c12); -webkit-background-clip:text; -webkit-text-fill-color:transparent; margin-right:12px; }
-    .back-btn { background:none; border:none; color:#e67e22; font-size:2rem; cursor:pointer; }
-    .container { padding:20px 16px; max-width:600px; margin:0 auto; }
-    .cart-item { background:rgba(255,255,255,0.7); backdrop-filter:blur(16px); border-radius:24px; padding:18px; margin-bottom:14px; display:flex; gap:14px; border:1px solid rgba(255,255,255,0.5); box-shadow:0 8px 16px -6px rgba(0,0,0,0.04); }
-    .cart-item-img { width:70px; height:70px; border-radius:18px; object-fit:cover; background:#e0e4e8; }
-    .cart-item-info { flex:1; }
-    .cart-item-actions { display:flex; align-items:center; gap:14px; margin-top:10px; }
-    .qty-btn { background:#e67e22; color:#fff; border:none; width:40px; height:40px; border-radius:50%; font-size:22px; cursor:pointer; box-shadow:0 6px 12px rgba(230,126,34,0.2); }
-    .summary { background:rgba(255,255,255,0.7); backdrop-filter:blur(16px); border-radius:28px; padding:26px; margin:28px 0; border:1px solid rgba(255,255,255,0.5); box-shadow:0 12px 24px -8px rgba(0,0,0,0.06); }
-    input, select { width:100%; padding:16px; border-radius:60px; border:1px solid rgba(0,0,0,0.08); background:rgba(255,255,255,0.5); margin:12px 0; }
-    .locate-btn { background:#3498db; color:#fff; border:none; padding:18px; border-radius:60px; width:100%; cursor:pointer; font-weight:600; box-shadow:0 8px 16px rgba(52,152,219,0.2); }
-    .order-btn { background:#27ae60; color:#fff; border:none; padding:20px; border-radius:60px; width:100%; font-size:1.2rem; font-weight:700; cursor:pointer; box-shadow:0 12px 20px rgba(39,174,96,0.2); }
-    .readonly-field { background:#f0f2f5; color:#64748b; }
-    .skeleton { height:90px; background:linear-gradient(90deg, #e0e4e8 25%, #f0f2f5 50%, #e0e4e8 75%); background-size:200% 100%; animation:loading 1.5s infinite; border-radius:24px; }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Tajawal',system-ui,sans-serif; color:#142833; padding-bottom:28px; }
+    .cart-header { display:flex; align-items:center; gap:11px; padding:13px 18px; position:sticky; top:0; z-index:20;
+      background:rgba(255,255,255,.88); backdrop-filter:blur(18px); border-bottom:1px solid #e1e8ee; }
+    .cart-brand { display:flex; align-items:center; gap:10px; }
+    .cart-logo { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; font-size:22px;
+      background:linear-gradient(145deg,#c9561c,#e88a35); box-shadow:0 8px 20px rgba(201,86,28,.24); }
+    .cart-brand h1 { font-size:1.22rem; font-weight:800; margin:0; }
+    .cart-brand small { display:block; color:#617684; font-size:.73rem; font-weight:500; }
+    .container { padding:16px 14px; max-width:680px; margin:0 auto; }
+    .steps { display:flex; gap:6px; margin-bottom:13px; }
+    .step { flex:1; text-align:center; font-size:.73rem; font-weight:700; padding:8px 4px; border-radius:11px; background:#fff; border:1px solid #e1e8ee; color:#617684; }
+    .step.active { background:#fff1e8; border-color:#f0c9b5; color:#9f3f12; }
+    .section-title { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:2px 2px 10px; }
+    .section-title h2 { font-size:1.02rem; font-weight:800; }
+    .section-title span { font-size:.75rem; color:#617684; }
+    .cart-item { background:#fff; border:1px solid #e1e8ee; border-radius:18px; padding:14px; margin-bottom:11px; display:flex; gap:12px; box-shadow:0 8px 22px rgba(20,40,51,.06); }
+    .cart-item-img { width:68px; height:68px; border-radius:15px; object-fit:cover; background:#f1f5f8; flex:none; display:flex; align-items:center; justify-content:center; color:#a9bcc7; }
+    .cart-item-img i { width:24px; height:24px; }
+    .cart-item-info { flex:1; min-width:0; }
+    .cart-item-info b { font-size:.92rem; font-weight:800; display:block; }
+    .cart-item-info .item-price { color:#c9561c; font-weight:800; font-size:.88rem; margin-top:2px; }
+    .cart-item-actions { display:flex; align-items:center; gap:9px; margin-top:9px; }
+    .qty-btn { background:#fff1e8; color:#9f3f12; border:1px solid #f0c9b5; width:34px; height:34px; border-radius:10px; font-size:19px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+    .qty-val { min-width:22px; text-align:center; font-weight:800; font-size:.9rem; }
+    .remove-btn { margin-inline-start:auto; background:#fff; border:1px solid #e7c4c4; color:#b52d2d; width:34px; height:34px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+    .remove-btn i { width:16px; height:16px; }
+    .summary { background:#fff; border:1px solid #e1e8ee; border-radius:20px; padding:18px; margin:14px 0; box-shadow:0 10px 28px rgba(20,40,51,.07); }
+    .summary-row { display:flex; align-items:center; justify-content:space-between; padding:8px 0; font-size:.86rem; color:#617684; }
+    .summary-row.total { border-top:1px solid #e1e8ee; margin-top:6px; padding-top:12px; font-size:1.02rem; font-weight:800; color:#142833; }
+    .summary-row b { color:#142833; }
+    .field-label { display:block; font-size:.8rem; font-weight:700; margin:13px 2px 6px; }
+    .summary input[type=text] { width:100%; margin:0; }
+    .locate-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:#126b7d; color:#fff; border:none; padding:13px 16px; border-radius:13px; width:100%; cursor:pointer; font-weight:750; font-size:.88rem; min-height:46px; margin-top:8px; }
+    .locate-btn i { width:18px; height:18px; }
+    .readonly-field { background:#f6f8fa !important; color:#617684 !important; }
+    #locationStatus { font-size:.8rem; margin-top:7px; color:#126b7d; min-height:18px; }
+    #locationStatus.ok { color:#197a52; font-weight:700; }
+    .order-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:linear-gradient(135deg,#c9561c,#e07a34); color:#fff; border:none; padding:15px 20px; border-radius:14px; width:100%; font-size:1rem; font-weight:800; cursor:pointer; box-shadow:0 12px 26px rgba(201,86,28,.24); min-height:52px; }
+    .order-btn i { width:20px; height:20px; }
+    .order-btn:disabled { opacity:.55; cursor:not-allowed; }
+    .skeleton { height:96px; border-radius:18px; background:linear-gradient(90deg,#e8edf1 25%,#f6f8fa 50%,#e8edf1 75%); background-size:200% 100%; animation:loading 1.4s infinite; margin-bottom:10px; }
     @keyframes loading { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+    .empty-state { text-align:center; padding:38px 20px; color:#617684; border:1px dashed #c9d6de; border-radius:18px; background:rgba(255,255,255,.75); }
+    .success-wrap { max-width:560px; margin:0 auto; padding:30px 16px; text-align:center; }
+    .success-card { background:#fff; border:1px solid #e1e8ee; border-radius:22px; padding:24px; box-shadow:0 12px 32px rgba(20,40,51,.08); }
+    .success-icon { width:70px; height:70px; margin:0 auto 12px; border-radius:21px; background:#e7f5ee; color:#197a52; display:flex; align-items:center; justify-content:center; }
+    .success-icon i { width:32px; height:32px; }
+    .success-card h2 { font-size:1.22rem; font-weight:800; margin-bottom:4px; }
+    .success-card .amount { color:#c9561c; font-weight:800; font-size:1.05rem; margin:6px 0; }
+    .payment-box { background:#f6f8fa; border:1px solid #e1e8ee; border-radius:16px; padding:16px; margin:16px 0; text-align:right; }
+    .payment-box p { font-size:.85rem; margin:5px 0; color:#3d5361; }
+    .payment-box .wallet { display:flex; align-items:center; gap:8px; flex-wrap:wrap; direction:ltr; justify-content:flex-end; }
+    .copy-btn { background:#c9561c; color:#fff; border:none; padding:7px 12px; border-radius:10px; font-size:.76rem; font-weight:700; cursor:pointer; }
+    .success-note { color:#617684; font-size:.82rem; margin:12px 0 16px; }
+    @media (max-width:560px) { .cart-header { padding:11px 13px; } .container { padding:13px 11px; } }
   </style>
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-<div class="app-header">
-  <button class="back-btn" id="backBtn"><i data-lucide="arrow-right"></i></button>
-  <h1>🦅 شاهين</h1>
-</div>
+<header class="cart-header">
+  <button class="back-btn" id="backBtn" aria-label="رجوع"><i data-lucide="arrow-right"></i></button>
+  <div class="cart-brand">
+    <div class="cart-logo">🦅</div>
+    <div><h1>سلة المشتريات</h1><small>راجع طلبك ثم أكمل الدفع</small></div>
+  </div>
+</header>
 <div class="container">
-  <h2 style="margin-bottom:20px;"><i data-lucide="shopping-cart"></i> سلة المشتريات</h2>
+  <div class="steps"><div class="step active">1. السلة</div><div class="step">2. الموقع</div><div class="step">3. تأكيد الطلب</div></div>
+  <div class="section-title"><h2>منتجاتك</h2><span id="cartItemsCount"></span></div>
   <div id="itemsContainer"><div class="skeleton"></div></div>
   <div class="summary">
-    <div style="display:flex; justify-content:space-between;"><span>المجموع</span><span id="subtotal">0</span> ل.س</div>
-    <div style="display:flex; justify-content:space-between; margin-top:10px;"><span>التوصيل (يُحسب عند الطلب)</span><span id="deliveryFee">—</span> ل.س</div>
-    <div style="display:flex; justify-content:space-between; font-weight:800; margin-top:18px;"><span>الإجمالي</span><span id="total">0</span> ل.س</div>
-    <input type="text" id="addressInput" placeholder="العنوان التفصيلي">
+    <div class="summary-row"><span>المجموع</span><b><span id="subtotal">0</span> ل.س</b></div>
+    <div class="summary-row"><span>التوصيل (يُحسب عند الطلب)</span><span id="deliveryFee">—</span></div>
+    <div class="summary-row total"><span>الإجمالي المبدئي</span><span><span id="total">0</span> ل.س</span></div>
+    <label class="field-label" for="addressInput">العنوان التفصيلي</label>
+    <input type="text" id="addressInput" placeholder="مثال: دمشق - المزة - شارع...">
+    <label class="field-label">موقع التسليم</label>
     <button type="button" id="locateBtn" class="locate-btn"><i data-lucide="map-pin"></i> تحديد موقع التسليم (إجباري)</button>
     <input type="hidden" id="deliveryLat"><input type="hidden" id="deliveryLng">
-    <input type="text" id="cityDisplay" placeholder="المدينة" readonly class="readonly-field">
-    <div id="locationStatus" style="font-size:0.9rem; margin-top:6px; color:#e67e22;"></div>
+    <label class="field-label" for="cityDisplay">المدينة</label>
+    <input type="text" id="cityDisplay" placeholder="تحدد تلقائياً بعد تحديد الموقع" readonly class="readonly-field">
+    <div id="locationStatus" role="status" aria-live="polite"></div>
   </div>
   <button class="order-btn" id="orderBtn"><i data-lucide="check-circle"></i> تأكيد الطلب</button>
 </div>
@@ -64,55 +109,61 @@
   }
 
   async function render() {
-    let html = '', subtotal = 0;
+    let html = '', subtotal = 0, count = 0;
     for (const item of cart) {
-      subtotal += item.price * item.quantity;
+      const line = (Number(item.price) || 0) * (Number(item.quantity) || 0);
+      subtotal += line;
+      count += Number(item.quantity) || 0;
       const imageUrl = item.imageUrl || await fetchProductImage(item.id);
       item.imageUrl = imageUrl;
       localStorage.setItem('dragon_cart', JSON.stringify(cart));
-      html += `<div class="cart-item">
-        ${imageUrl ? `<img src="${window.escapeHtml(imageUrl)}" class="cart-item-img">` : '<div class="cart-item-img" style="display:flex; align-items:center; justify-content:center;">📷</div>'}
+      html += `<article class="cart-item">
+        ${imageUrl ? `<img src="${window.escapeHtml(imageUrl)}" class="cart-item-img" alt="${window.escapeHtml(item.name)}">` : '<div class="cart-item-img"><i data-lucide="utensils-crossed"></i></div>'}
         <div class="cart-item-info">
-          <b>${window.escapeHtml(item.name)}</b> ${item.optionName ? '('+window.escapeHtml(item.optionName)+')' : ''}<br>
-          ${item.price} ل.س
+          <b>${window.escapeHtml(item.name)}</b>
+          ${(item.optionName || item.option) ? `<div style="font-size:.76rem;color:#617684">${window.escapeHtml(item.optionName || item.option)}</div>` : ''}
+          <div class="item-price">${window.formatMoney(line)}</div>
           <div class="cart-item-actions">
-            <button class="qty-btn" onclick="update(${cart.indexOf(item)},-1)">−</button><span>${item.quantity}</span>
-            <button class="qty-btn" onclick="update(${cart.indexOf(item)},1)">+</button>
-            <button onclick="remove(${cart.indexOf(item)})"><i data-lucide="trash-2"></i></button>
+            <button type="button" class="qty-btn" onclick="update(${cart.indexOf(item)},-1)" aria-label="تقليل">−</button>
+            <span class="qty-val">${Number(item.quantity)}</span>
+            <button type="button" class="qty-btn" onclick="update(${cart.indexOf(item)},1)" aria-label="زيادة">+</button>
+            <button type="button" class="remove-btn" onclick="remove(${cart.indexOf(item)})" aria-label="حذف"><i data-lucide="trash-2"></i></button>
           </div>
         </div>
-      </div>`;
+      </article>`;
     }
     document.getElementById('itemsContainer').innerHTML = html;
-    document.getElementById('subtotal').innerText = subtotal;
-    document.getElementById('total').innerText = subtotal;
+    document.getElementById('cartItemsCount').textContent = `${count} قطعة`;
+    document.getElementById('subtotal').innerText = Number(subtotal).toLocaleString('ar-SY');
+    document.getElementById('total').innerText = Number(subtotal).toLocaleString('ar-SY');
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
 
   window.update = (i, d) => { if (cart[i].quantity + d > 0) cart[i].quantity += d; else cart.splice(i,1); localStorage.setItem('dragon_cart', JSON.stringify(cart)); render(); };
-  window.remove = i => { window.confirmAction('حذف المنتج؟', ok => { if(ok) { cart.splice(i,1); localStorage.setItem('dragon_cart', JSON.stringify(cart)); render(); } }); };
+  window.remove = i => { window.confirmAction('حذف المنتج؟', ok => { if(ok) { cart.splice(i,1); localStorage.setItem('dragon_cart', JSON.stringify(cart)); if (!cart.length) location.href = 'customer-home.html'; else render(); } }); };
 
   document.getElementById('locateBtn').onclick = () => {
+    const status = document.getElementById('locationStatus');
     if (!navigator.geolocation) { tg.showAlert('متصفحك لا يدعم تحديد الموقع'); return; }
-    document.getElementById('locationStatus').innerText = 'جاري تحديد الموقع...';
+    status.className = ''; status.innerText = 'جاري تحديد الموقع...';
     navigator.geolocation.getCurrentPosition(async pos => {
       const lat = pos.coords.latitude, lng = pos.coords.longitude;
       document.getElementById('deliveryLat').value = lat;
       document.getElementById('deliveryLng').value = lng;
-      document.getElementById('locationStatus').innerHTML = '✅ تم تحديد الموقع، جاري تحديد المدينة...';
+      status.innerText = '✅ تم تحديد الموقع، جاري تحديد المدينة...';
       try {
         const nominatimRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=10`);
         const data = await nominatimRes.json();
         const city = data.address.city || data.address.town || data.address.village || data.address.state || 'غير معروفة';
         document.getElementById('cityDisplay').value = city;
-        document.getElementById('locationStatus').innerHTML = `✅ تم تحديد الموقع والمدينة: ${window.escapeHtml(city)}`;
+        status.className = 'ok'; status.innerText = `✅ تم تحديد الموقع والمدينة: ${city}`;
         tg.showPopup({ title:'✅ تم التحديد', message:`تم تحديد موقعك والمدينة: ${city}` });
-      } catch (error) { document.getElementById('cityDisplay').value = 'غير معروفة'; }
-    }, err => { document.getElementById('locationStatus').innerText = '❌ فشل تحديد الموقع: ' + err.message; });
+      } catch (error) { document.getElementById('cityDisplay').value = 'غير معروفة'; status.className = 'ok'; status.innerText = '✅ تم تحديد الموقع'; }
+    }, err => { status.className = ''; status.innerText = '❌ فشل تحديد الموقع: ' + err.message; });
   };
 
   document.getElementById('orderBtn').onclick = async () => {
-    const addr = document.getElementById('addressInput').value.trim(); if(!addr) return tg.showAlert('أدخل العنوان');
+    const addr = document.getElementById('addressInput').value.trim(); if(!addr) return tg.showAlert('أدخل العنوان التفصيلي');
     const delivery_latitude = document.getElementById('deliveryLat').value;
     const delivery_longitude = document.getElementById('deliveryLng').value;
     if(!delivery_latitude || !delivery_longitude) return tg.showAlert('الرجاء تحديد موقع التسليم');
@@ -128,17 +179,27 @@
       cart = []; localStorage.removeItem('dragon_cart');
       let paymentHtml = '';
       if (data.payment?.name && data.payment?.wallet) {
-        paymentHtml = `<div style="background:#f8f9fa; border-radius:24px; padding:22px; margin:24px 0; text-align:left; direction:ltr;">
+        paymentHtml = `<div class="payment-box">
           <p><strong>اسم المستلم:</strong> ${window.escapeHtml(data.payment.name)}</p>
-          <p><strong>رقم المحفظة:</strong> <span id="walletNumber">${window.escapeHtml(data.payment.wallet)}</span> <button onclick="copyWallet()" style="background:#e67e22; color:#fff; border:none; padding:8px 16px; border-radius:30px;">📋 نسخ</button></p>
-          <p style="color:#e67e22;">${window.escapeHtml(data.payment.instructions)}</p>
+          <p><strong>رقم المحفظة:</strong></p>
+          <div class="wallet"><span id="walletNumber">${window.escapeHtml(data.payment.wallet)}</span><button type="button" class="copy-btn" onclick="copyWallet()">📋 نسخ</button></div>
+          <p style="color:#c9561c">${window.escapeHtml(data.payment.instructions)}</p>
         </div>`;
       }
-      document.body.innerHTML = `<div style="text-align:center;padding:48px"><h2>✅ تم إنشاء الطلب #${Number(data.order_id)}</h2><p>المبلغ: ${window.escapeHtml(data.total)} ل.س</p>${paymentHtml}<p>📸 أرسل لقطة الدفع في البوت</p><button class="order-btn" onclick="Telegram.WebApp.close()">فتح البوت</button></div>`;
+      document.body.innerHTML = `<div class="success-wrap"><div class="success-card">
+        <div class="success-icon"><i data-lucide="check-circle-2"></i></div>
+        <h2>تم إنشاء الطلب #${Number(data.order_id)}</h2>
+        <div class="amount">المبلغ الإجمالي: ${window.escapeHtml(Number(data.total).toLocaleString('ar-SY'))} ل.س</div>
+        ${paymentHtml}
+        <p class="success-note">📸 أرسل لقطة شاشة عملية الدفع في البوت لتأكيد الطلب.</p>
+        <button class="order-btn" onclick="Telegram.WebApp.close()"><i data-lucide="message-circle"></i> فتح البوت</button>
+      </div></div>`;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
       window.copyWallet = function() { const wallet = document.getElementById('walletNumber').innerText; navigator.clipboard?.writeText(wallet).then(() => tg.showPopup({ title:'✅ تم النسخ', message:'رقم المحفظة جاهز للصق' })).catch(() => tg.showAlert('تعذر النسخ')); };
     } catch(e) { orderBtn.disabled = false; tg.MainButton.hideProgress(); tg.showAlert('❌ ' + e.message); }
   };
   render();
+  if (typeof lucide !== 'undefined') lucide.createIcons();
 </script>
 </body>
 </html>
