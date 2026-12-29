@@ -558,7 +558,7 @@
 
         <div class="kpi-grid">
           <div class="kpi-card"><div class="kpi-head"><span>طلبات اليوم</span><span class="kpi-icon"><i data-lucide="shopping-bag"></i></span></div><div class="kpi-value">${Number(stats.today_orders || 0)}</div><div class="kpi-label">إجمالي الطلبات المسجلة</div></div>
-          <div class="kpi-card"><div class="kpi-head"><span>إيرادات اليوم</span><span class="kpi-icon"><i data-lucide="trending-up"></i></span></div><div class="kpi-value">${window.escapeHtml(stats.today_revenue || 0)} ل.س</div><div class="kpi-label">من الطلبات المكتملة</div></div>
+          <div class="kpi-card"><div class="kpi-head"><span>قيمة الطلبات اليوم</span><span class="kpi-icon"><i data-lucide="trending-up"></i></span></div><div class="kpi-value">${window.escapeHtml(stats.today_revenue || 0)} ل.س</div><div class="kpi-label">إجمالي الطلبات المكتملة اليوم</div></div>
           <div class="kpi-card"><div class="kpi-head"><span>عمولات المنصة</span><span class="kpi-icon"><i data-lucide="percent"></i></span></div><div class="kpi-value">${window.escapeHtml(finance.total_platform_fees || 0)} ل.س</div><div class="kpi-label">إجمالي المحصّل</div></div>
           <div class="kpi-card"><div class="kpi-head"><span>طلبات موافقة</span><span class="kpi-icon"><i data-lucide="user-check"></i></span></div><div class="kpi-value">${pendingApprovals}</div><div class="kpi-label">${Number(stats.pending_shops || 0)} متجر • ${Number(stats.pending_riders || 0)} سائق</div></div>
         </div>
@@ -609,7 +609,7 @@
 
   async function loadPendingOrders() {
     try {
-      const o = await window.requestJson(`${API}/api/admin/orders/pending`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      const o = await window.requestJson(`${API}/api/admin/orders/pending?limit=50`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
       let html = '<div class="shop-grid">';
       o.forEach(x => {
         html += `<div class="card">

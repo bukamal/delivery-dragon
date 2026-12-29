@@ -354,7 +354,7 @@
 <div id="pickupCodeModal" class="modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="pickupModalTitle">
   <div class="modal-content">
     <div class="modal-head">
-      <div><h3 id="pickupModalTitle">تأكيد استلام السائق</h3><p>أدخل الكود المكوّن من 4 أرقام الذي وصلك من السائق.</p></div>
+      <div><h3 id="pickupModalTitle">تأكيد استلام السائق</h3><p>أدخل كود الاستلام المكوّن من 4 أرقام الذي أرسله لك بوت شاهين.</p></div>
       <button type="button" class="modal-close" id="closePickupBtn" aria-label="إغلاق"><i data-lucide="x"></i></button>
     </div>
     <form id="pickupForm" novalidate>
@@ -632,7 +632,7 @@
 
     if (attention > 0) {
       const parts = [];
-      if (paidNeedStart) parts.push(`${paidNeedStart} بانتظار بدء التحضير`);
+      if (paidNeedStart) parts.push(`${paidNeedStart} بانتظار قبول الطلب وبدء التحضير`);
       if (preparing) parts.push(`${preparing} قيد التحضير`);
       if (deliveringNeedVerify) parts.push(`${deliveringNeedVerify} بانتظار تأكيد الاستلام`);
       insights.push({ icon: 'bell-ring', title: 'طلبات تحتاج انتباهك', text: parts.join(' • '), action: 'orders', actionText: 'فتح الطلبات', tone: 'actionable' });
@@ -675,9 +675,9 @@
           <div class="kpi-sub">إجمالي الطلبات المسجلة اليوم</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-head"><span>إيرادات اليوم</span><span class="kpi-icon success"><i data-lucide="wallet"></i></span></div>
+          <div class="kpi-head"><span>صافي إيرادات اليوم</span><span class="kpi-icon success"><i data-lucide="wallet"></i></span></div>
           <div class="kpi-value">${window.escapeHtml(money(stats.today_revenue))}</div>
-          <div class="kpi-sub">من الطلبات المكتملة اليوم</div>
+          <div class="kpi-sub">صافي مبيعات المتجر من الطلبات المكتملة</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-head"><span>طلبات نشطة</span><span class="kpi-icon"><i data-lucide="flame"></i></span></div>
@@ -760,10 +760,11 @@
             ${o.customer_phone ? `<span class="order-chip"><i data-lucide="phone"></i> ${window.escapeHtml(o.customer_phone)}</span>` : ''}
             ${o.address ? `<span class="order-chip"><i data-lucide="map-pin"></i> ${window.escapeHtml(o.address)}</span>` : ''}
             ${o.rider_name ? `<span class="order-chip"><i data-lucide="bike"></i> ${window.escapeHtml(o.rider_name)}</span>` : ''}
+            ${o.rider_phone ? `<a class="order-chip" href="tel:${window.escapeHtml(o.rider_phone)}" style="text-decoration:none"><i data-lucide="phone"></i> ${window.escapeHtml(o.rider_phone)}</a>` : ''}
           </div>
           <div class="order-items"><div class="items-label">تفاصيل الطلب</div>${itemsText || 'لا توجد تفاصيل'}</div>
           ${isActive ? `<div class="order-actions">
-            ${o.status === 'paid' ? `<button type="button" class="m-btn m-btn-primary m-btn-sm" data-action="order-status" data-order-id="${Number(o.id)}" data-status="preparing"><i data-lucide="chef-hat"></i> بدء التحضير</button>` : ''}
+            ${o.status === 'paid' ? `<button type="button" class="m-btn m-btn-primary m-btn-sm" data-action="order-status" data-order-id="${Number(o.id)}" data-status="preparing"><i data-lucide="chef-hat"></i> قبول وبدء التحضير</button>` : ''}
             ${o.status === 'preparing' ? `<button type="button" class="m-btn m-btn-primary m-btn-sm" data-action="order-status" data-order-id="${Number(o.id)}" data-status="ready_for_pickup"><i data-lucide="package-check"></i> جاهز للتوصيل</button>` : ''}
             ${o.status === 'delivering' && !pickupVerified ? `<button type="button" class="m-btn m-btn-primary m-btn-sm" data-action="pickup" data-order-id="${Number(o.id)}"><i data-lucide="shield-check"></i> تأكيد استلام السائق</button>` : ''}
             ${pickupVerified ? `<span class="status-pill completed"><i data-lucide="check"></i> تم تأكيد الاستلام</span>` : ''}

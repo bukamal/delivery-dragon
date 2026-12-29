@@ -129,8 +129,8 @@
   }
 
   let map, marker, riderPhone = '';
-  const statusEmojis = { paid:'💰', preparing:'👨‍🍳', ready_for_pickup:'📦', delivering:'🛵', completed:'✅' };
-  const statusMessages = { paid:'مدفوع', preparing:'تحضير', ready_for_pickup:'جاهز', delivering:'توصيل', completed:'مكتمل' };
+  const statusEmojis = { verifying:'🧾', pending:'⏳', paid:'💰', preparing:'👨‍🍳', ready_for_pickup:'📦', delivering:'🛵', completed:'✅', rejected:'❌', refunded:'↩️' };
+  const statusMessages = { verifying:'بانتظار إرسال إثبات الدفع', pending:'بانتظار مراجعة الدفع', paid:'تم تأكيد الدفع', preparing:'قيد التحضير', ready_for_pickup:'جاهز للتوصيل', delivering:'قيد التوصيل', completed:'تم التسليم', rejected:'تم رفض الطلب', refunded:'تم إلغاء الطلب واسترداد المبلغ' };
 
   function initMap(lat, lng) {
     if (!lat || !lng) return;

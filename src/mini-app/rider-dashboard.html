@@ -60,7 +60,7 @@
     .rider-card-head small { color:#617684; font-size:.74rem; }
     .fee-badge { background:#fff1e8; color:#9f3f12; border-radius:10px; padding:5px 10px; font-weight:800; font-size:.86rem; white-space:nowrap; }
     .rider-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:11px; }
-    .rider-chip { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border-radius:9px; background:#f6f8fa; border:1px solid #e1e8ee; color:#617684; font-size:.74rem; }
+    .rider-chip { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border-radius:9px; background:#f6f8fa; border:1px solid #e1e8ee; color:#617684; font-size:.74rem; text-decoration:none; }
     .rider-chip i { width:14px; height:14px; }
     .rider-actions { display:flex; gap:8px; margin-top:13px; }
     .rider-actions .btn { flex:1; }
@@ -321,7 +321,9 @@
         <div class="progress-row"><span class="done"></span><span class="${o.pickup_verified ? 'done' : 'current'}"></span><span class="${progress}"></span></div>
         <div class="rider-meta">
           <span class="rider-chip"><i data-lucide="map-pin"></i> ${window.escapeHtml(o.address || '')}</span>
-          ${o.customer_phone ? `<span class="rider-chip"><i data-lucide="phone"></i> ${window.escapeHtml(o.customer_phone)}</span>` : ''}
+          ${o.customer_name ? `<span class="rider-chip"><i data-lucide="user"></i> ${window.escapeHtml(o.customer_name)}</span>` : ''}
+          ${o.customer_phone ? `<a class="rider-chip" href="tel:${window.escapeHtml(o.customer_phone)}"><i data-lucide="phone"></i> اتصال بالعميل</a>` : ''}
+          ${o.shop_phone ? `<a class="rider-chip" href="tel:${window.escapeHtml(o.shop_phone)}"><i data-lucide="store"></i> اتصال بالمتجر</a>` : ''}
         </div>
         <div class="code-box">
           <div class="code-label">كود التأكيد للعميل</div>

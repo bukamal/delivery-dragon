@@ -163,6 +163,10 @@ function serverError(res, error) {
 }
 const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || null;
 const REFUNDABLE_STATUSES = ['paid', 'preparing', 'ready_for_pickup'];
+function isRefundableOrder(order) {
+  return REFUNDABLE_STATUSES.includes(order.status)
+    || (order.status === 'delivering' && !order.pickup_verified && !order.code_verified);
+}
 
 function safeEqual(a, b) {
   const left = Buffer.from(String(a ?? ''));
@@ -265,6 +269,24 @@ async function notifyAdmin(orderId, status) {
   }
 }
 
+async function notifyShopCancelled(orderId, reason = '') {
+  try {
+    const order = await pool.query(
+      `SELECT u.chat_id FROM orders o JOIN shops s ON s.id=o.shop_id JOIN users u ON u.id=s.owner_id WHERE o.id=$1`,
+      [orderId]
+    );
+    if (order.rows[0]?.chat_id) {
+      await bot.api.sendMessage(
+        order.rows[0].chat_id,
+        `❌ *تم إلغاء الطلب #${orderId}*
+
+تم إلغاء الطلب واسترداد المبلغ للعميل. يرجى إيقاف التحضير إن كان جارياً.
+${reason ? `السبب: ${escapeMarkdown(reason)}` : ''}`,
+        { parse_mode: 'Markdown' }
+      );
+    }
+  } catch (e) { console.error('Notify shop cancellation error:', e); }
+}
 // إشعار السائق إذا ألغي الطلب من قبل الأدمن أو المتجر
 async function notifyRiderIfCancelled(orderId, reason = '') {
   try {
@@ -278,8 +300,8 @@ async function notifyRiderIfCancelled(orderId, reason = '') {
     if (!o || !o.chat_id) return;
 
     let message = '';
-    if (o.status === 'rejected') {
-      message = `❌ *تم إلغاء الطلب #${orderId}*\n\nتم إلغاء الطلب من قبل الإدارة أو المتجر.\n${reason ? `السبب: ${escapeMarkdown(reason)}` : ''}`;
+    if (o.status === 'rejected' || o.status === 'refunded') {
+      message = `❌ *تم إلغاء الطلب #${orderId}*\n\n${o.status === 'refunded' ? 'تم إلغاء الطلب واسترداد المبلغ للعميل.' : 'تم إلغاء الطلب من قبل الإدارة أو المتجر.'}\n${reason ? `السبب: ${escapeMarkdown(reason)}` : ''}`;
     } else if (o.status === 'ready_for_pickup') {
       message = `🔄 *الطلب #${orderId} عاد متاحاً*\n\nقام السائق السابق بإلغاء الطلب. يمكنك قبوله من جديد.`;
     }
@@ -870,7 +892,7 @@ app.get('/api/shop/orders', async (req, res) => {
       `SELECT o.id, o.customer_id, o.shop_id, o.zone_id, o.rider_id, o.status, o.items, o.subtotal,
               o.delivery_fee, o.total_price, o.address, o.city_id, o.delivery_latitude, o.delivery_longitude,
               o.code_verified, o.pickup_verified, o.cancel_reason, o.rider_accepted_at, o.created_at,
-              u_customer.name as customer_name, u_customer.phone as customer_phone, u_rider.name as rider_name
+              u_customer.name as customer_name, u_customer.phone as customer_phone, u_rider.name as rider_name, u_rider.phone as rider_phone
        FROM orders o
        JOIN users u_customer ON o.customer_id = u_customer.id
        LEFT JOIN users u_rider ON o.rider_id = u_rider.id
@@ -1039,7 +1061,7 @@ app.get('/api/shop/stats', requireAuth, async (req, res) => {
     const stats = await pool.query(`
       SELECT
         (SELECT COUNT(*) FROM orders WHERE shop_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date) as today_orders,
-        (SELECT COALESCE(SUM(total_price),0) FROM orders WHERE shop_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date AND status='completed') as today_revenue,
+        (SELECT COALESCE(SUM(shop_net),0) FROM orders WHERE shop_id=$1 AND (created_at AT TIME ZONE 'Asia/Damascus')::date=$2::date AND status='completed') as today_revenue,
         (SELECT COUNT(*) FROM orders WHERE shop_id=$1 AND status IN ('paid','preparing','ready_for_pickup','delivering')) as active_orders
     `, [shopId, today]);
     res.json(stats.rows[0]);
@@ -1203,7 +1225,7 @@ app.post('/api/rider/reject-order', requireAuth, async (req, res) => {
     res.json({ success: true });
   } catch (error) { serverError(res, error); }
 });
-app.get('/api/rider/active-order', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'rider' || !dbUser?.is_approved) return res.status(403).json({ error: 'Forbidden' }); const activeOrder = await pool.query(`SELECT o.*, s.shop_name, s.address as shop_address, s.phone as shop_phone, s.latitude as shop_lat, s.longitude as shop_lng FROM orders o JOIN shops s ON o.shop_id = s.id WHERE o.rider_id = $1 AND o.status = 'delivering' ORDER BY o.created_at DESC LIMIT 1`, [dbUser.id]); res.json(activeOrder.rows[0] || null); } catch(error) { serverError(res, error); } });
+app.get('/api/rider/active-order', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'rider' || !dbUser?.is_approved) return res.status(403).json({ error: 'Forbidden' }); const activeOrder = await pool.query(`SELECT o.*, s.shop_name, s.address as shop_address, s.phone as shop_phone, s.latitude as shop_lat, s.longitude as shop_lng, cu.name as customer_name, cu.phone as customer_phone FROM orders o JOIN shops s ON o.shop_id = s.id JOIN users cu ON cu.id = o.customer_id WHERE o.rider_id = $1 AND o.status = 'delivering' ORDER BY o.created_at DESC LIMIT 1`, [dbUser.id]); res.json(activeOrder.rows[0] || null); } catch(error) { serverError(res, error); } });
 app.post('/api/rider/complete-order', async (req, res) => {
   try {
     const tgUser = req.tgUser;
@@ -1366,6 +1388,7 @@ app.get('/api/admin/refunds/orders', async (req, res) => {
               u.name as customer_name, u.phone as customer_phone, s.shop_name
        FROM orders o JOIN users u ON u.id = o.customer_id JOIN shops s ON s.id = o.shop_id
        WHERE o.status = ANY($1::text[])
+          OR (o.status = 'delivering' AND o.pickup_verified = false AND o.code_verified = false)
        ORDER BY o.created_at DESC LIMIT 100`,
       [REFUNDABLE_STATUSES]
     );
@@ -1397,12 +1420,13 @@ app.post('/api/admin/orders/:orderId/refund', async (req, res) => {
     const orderRes = await client.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [req.params.orderId]);
     const order = orderRes.rows[0];
     if (!order) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'الطلب غير موجود' }); }
-    if (!REFUNDABLE_STATUSES.includes(order.status)) {
+    if (!isRefundableOrder(order)) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'لا يمكن استرداد الطلب في حالته الحالية' });
     }
     await client.query(
-      `UPDATE orders SET status='refunded', cancel_reason=$1 WHERE id=$2 AND status = ANY($3::text[])`,
+      `UPDATE orders SET status='refunded', cancel_reason=$1 WHERE id=$2
+         AND (status = ANY($3::text[]) OR (status='delivering' AND pickup_verified=false AND code_verified=false))`,
       [reason, order.id, REFUNDABLE_STATUSES]
     );
     const refund = await client.query(
@@ -1415,6 +1439,8 @@ app.post('/api/admin/orders/:orderId/refund', async (req, res) => {
       amount: Number(order.total_price), reason: reason || null, transaction_id: refund.rows[0].id
     });
     await notifyCustomer(order.id, 'refunded');
+    await notifyShopCancelled(order.id, reason || '');
+    await notifyRiderIfCancelled(order.id, reason || '');
     res.json({ success: true, refund_id: refund.rows[0].id });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
