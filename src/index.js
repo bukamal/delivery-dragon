@@ -635,7 +635,7 @@ app.get('/api/categories', optionalAuth, async (req, res) => {
 });
 app.get('/api/cities', optionalAuth, async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM cities WHERE is_active = true ORDER BY name');
+    const result = await pool.query(`SELECT * FROM cities WHERE is_active = true ORDER BY CASE WHEN name = 'درعا' THEN 0 ELSE 1 END, name`);
     res.json(result.rows);
   } catch (error) {
     console.error('Cities error:', error);
@@ -2135,6 +2135,52 @@ app.delete('/api/admin/admins/:userId', async (req, res) => {
     await pool.query(`UPDATE users SET role='customer', is_approved=true WHERE id=$1`, [target.rows[0].id]);
     res.json({ success: true });
   } catch (error) { serverError(res, error); }
+});
+app.get('/api/admin/shop-categories', async (req, res) => {
+  try {
+    const rows = await pool.query('SELECT * FROM shop_categories ORDER BY name');
+    res.json(rows.rows);
+  } catch (error) { serverError(res, error); }
+});
+app.post('/api/admin/shop-categories', async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const icon = typeof req.body?.icon === 'string' ? req.body.icon.trim().slice(0, 16) : null;
+    if (!name) return res.status(400).json({ error: 'اسم الفئة مطلوب' });
+    const inserted = await pool.query('INSERT INTO shop_categories (name, icon) VALUES ($1,$2) RETURNING *', [name, icon || null]);
+    res.status(201).json({ success: true, category: inserted.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'هذه الفئة موجودة بالفعل' });
+    serverError(res, error);
+  }
+});
+app.put('/api/admin/shop-categories/:id', async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const icon = typeof req.body?.icon === 'string' ? req.body.icon.trim().slice(0, 16) : null;
+    if (!name) return res.status(400).json({ error: 'اسم الفئة مطلوب' });
+    const updated = await pool.query('UPDATE shop_categories SET name=$1, icon=$2 WHERE id=$3 RETURNING *', [name, icon || null, req.params.id]);
+    if (!updated.rowCount) return res.status(404).json({ error: 'الفئة غير موجودة' });
+    res.json({ success: true, category: updated.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'هذه الفئة موجودة بالفعل' });
+    serverError(res, error);
+  }
+});
+app.delete('/api/admin/shop-categories/:id', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query('SELECT id FROM shop_categories WHERE id=$1', [req.params.id]);
+    if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'الفئة غير موجودة' }); }
+    await client.query('UPDATE shops SET category_id=NULL WHERE category_id=$1', [req.params.id]);
+    await client.query('DELETE FROM shop_categories WHERE id=$1', [req.params.id]);
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    serverError(res, error);
+  } finally { client.release(); }
 });
 app.get('/api/admin/shops', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const shops = await pool.query(`SELECT s.*, u.name as owner_name, u.phone as owner_phone, u.is_approved as owner_approved, c.name as category_name, ct.name as city_name FROM shops s JOIN users u ON s.owner_id=u.id LEFT JOIN shop_categories c ON s.category_id=c.id LEFT JOIN cities ct ON s.city_id=ct.id ORDER BY s.created_at DESC`); res.json(shops.rows); } catch(error) { serverError(res, error); } });
 app.post('/api/admin/users/:userId/set-approval', async (req, res) => {

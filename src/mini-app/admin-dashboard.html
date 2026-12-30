@@ -377,6 +377,7 @@
       <a href="#" class="sidebar-link" data-page="riders"><i data-lucide="bike"></i> السائقين</a>
       <div class="sidebar-group"><span class="sidebar-group-title">الإعدادات</span></div>
       <a href="#" class="sidebar-link" data-page="cities"><i data-lucide="map-pin"></i> المدن</a>
+      <a href="#" class="sidebar-link" data-page="shopcategories"><i data-lucide="tags"></i><span>فئات المتاجر</span></a>
       <a href="#" class="sidebar-link" data-page="zones"><i data-lucide="layers"></i> المناطق</a>
       <a href="#" class="sidebar-link" data-page="finance"><i data-lucide="dollar-sign"></i><span>المالية</span></a>
       <a href="#" class="sidebar-link" data-page="refunds"><i data-lucide="rotate-ccw"></i><span>الاسترداد</span></a>
@@ -435,6 +436,17 @@
     <input type="tel" id="adminPhone" placeholder="رقم الهاتف (اختياري)" autocomplete="off">
     <button class="btn btn-primary" id="saveAdminBtn" onclick="saveAdmin()" style="width:100%;margin-bottom:8px;">إضافة الأدمن</button>
     <button class="btn btn-outline" onclick="closeAdminModal()" style="width:100%;">إلغاء</button>
+  </div>
+</div>
+
+<div id="shopCategoryModal" class="modal" style="display:none">
+  <div class="modal-content">
+    <h3 id="shopCategoryModalTitle" style="margin-bottom:16px;">إضافة فئة متاجر</h3>
+    <input type="hidden" id="shopCategoryId">
+    <input type="text" id="shopCategoryName" placeholder="اسم الفئة (مثال: مطعم)">
+    <input type="text" id="shopCategoryIcon" placeholder="الأيقونة (مثال: 🍔)">
+    <button class="btn" onclick="saveShopCategory()" style="width:100%;margin-bottom:8px;">حفظ</button>
+    <button class="btn btn-outline" onclick="closeShopCategoryModal()" style="width:100%;">إلغاء</button>
   </div>
 </div>
 
@@ -500,6 +512,7 @@
       case 'shops': await loadShops(); break;
       case 'riders': await loadRiders(); break;
       case 'cities': await loadCities(); break;
+      case 'shopcategories': await loadShopCategories(); break;
       case 'zones': await loadZones(); break;
       case 'finance': await loadFinance(); break;
       case 'refunds': await loadRefunds(); break;
@@ -887,6 +900,51 @@
       try {
         await window.requestJson(`${API}/api/admin/cities/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
         await loadCities();
+      } catch (error) { window.showAlertMessage(error.message); }
+    });
+  };
+
+  let shopCategoriesList = [];
+  async function loadShopCategories() {
+    try {
+      const categories = await window.requestJson(`${API}/api/admin/shop-categories`, { headers: { 'X-Telegram-Init-Data': tg.initData } });
+      shopCategoriesList = categories || [];
+      let h = '<button class="btn" onclick="openShopCategoryModal()" style="margin-bottom:16px;">➕ إضافة فئة</button><div class="shop-grid">';
+      shopCategoriesList.forEach(c => {
+        h += `<div class="card flex-between"><div><b>${window.escapeHtml(c.icon || '🏷️')} ${window.escapeHtml(c.name)}</b></div><div><button class="btn btn-outline" style="margin-left:8px;" onclick="editShopCategory(${Number(c.id)})"><i data-lucide="edit"></i></button><button class="btn btn-danger" onclick="deleteShopCategory(${Number(c.id)})"><i data-lucide="trash-2"></i></button></div></div>`;
+      });
+      h += shopCategoriesList.length ? '' : '<p class="empty-state">لا توجد فئات</p></div>';
+      contentArea.innerHTML = h;
+      refreshIcons();
+    } catch (error) { contentArea.innerHTML = `<p class="empty-state">${window.escapeHtml(error.message)}</p>`; }
+  }
+  window.openShopCategoryModal = (id = null, name = '', icon = '') => {
+    document.getElementById('shopCategoryModalTitle').innerText = id ? 'تعديل فئة متاجر' : 'إضافة فئة متاجر';
+    document.getElementById('shopCategoryId').value = id || '';
+    document.getElementById('shopCategoryName').value = name;
+    document.getElementById('shopCategoryIcon').value = icon;
+    document.getElementById('shopCategoryModal').style.display = 'flex';
+  };
+  window.editShopCategory = (id) => { const c = shopCategoriesList.find(x => x.id === id); if (c) openShopCategoryModal(c.id, c.name, c.icon || ''); };
+  window.closeShopCategoryModal = () => document.getElementById('shopCategoryModal').style.display = 'none';
+  window.saveShopCategory = async () => {
+    const id = document.getElementById('shopCategoryId').value;
+    const name = document.getElementById('shopCategoryName').value.trim();
+    const icon = document.getElementById('shopCategoryIcon').value.trim();
+    if (!name) return window.showAlertMessage('اسم الفئة مطلوب');
+    const url = id ? `${API}/api/admin/shop-categories/${id}` : `${API}/api/admin/shop-categories`;
+    try {
+      await window.requestJson(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData }, body: JSON.stringify({ name, icon }) });
+      closeShopCategoryModal();
+      await loadShopCategories();
+    } catch (error) { window.showAlertMessage(error.message); }
+  };
+  window.deleteShopCategory = (id) => {
+    window.confirmAction('حذف هذه الفئة؟ سيتم إلغاء ربط المتاجر المرتبطة بها.', async ok => {
+      if (!ok) return;
+      try {
+        await window.requestJson(`${API}/api/admin/shop-categories/${id}`, { method: 'DELETE', headers: { 'X-Telegram-Init-Data': tg.initData } });
+        await loadShopCategories();
       } catch (error) { window.showAlertMessage(error.message); }
     });
   };
