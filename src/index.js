@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { canUseRole, validatePricing, quoteDelivery, calculateCharges, settleQuoted, resolveCommission, settlement } from './order-policy.js';
-import { randomInt, timingSafeEqual, randomBytes, createHash } from 'node:crypto';
+import { randomInt, timingSafeEqual, randomBytes, createHash, createSign } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -244,18 +244,185 @@ async function logOrderEvent(orderId, event, actorId = null, details = null) {
   } catch (error) { console.error('Order event log error:', error.message); }
 }
 
+async function createNotification(userId, kind, title, body, data = null, priority = 'normal') {
+  if (!userId) return;
+  try {
+    await pool.query(
+      `INSERT INTO notification_events (user_id, kind, title, body, data, priority)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [userId, kind, String(title).slice(0, 200), String(body).slice(0, 1000), data ? JSON.stringify(data) : null, priority]
+    );
+  } catch (error) { console.error('Create notification error:', error.message); }
+}
+
+async function createAdminNotifications(kind, title, body, data = null, priority = 'normal') {
+  try {
+    const admins = await pool.query(`SELECT id FROM users WHERE role='admin'`);
+    for (const admin of admins.rows) await createNotification(admin.id, kind, title, body, data, priority);
+  } catch (error) { console.error('Create admin notifications error:', error.message); }
+}
+
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || null;
+const FIREBASE_CLIENT_EMAIL = process.env.FIREBASE_CLIENT_EMAIL || null;
+const FIREBASE_PRIVATE_KEY = process.env.FIREBASE_PRIVATE_KEY || null;
+let cachedGoogleToken = null;
+
+function base64Url(value) {
+  return Buffer.from(value).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function getGoogleAccessToken() {
+  if (cachedGoogleToken && cachedGoogleToken.expiresAt > Date.now()) return cachedGoogleToken.token;
+  if (!FIREBASE_PROJECT_ID || !FIREBASE_CLIENT_EMAIL || !FIREBASE_PRIVATE_KEY) throw new Error('Firebase credentials are not configured');
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = base64Url(JSON.stringify({
+    iss: FIREBASE_CLIENT_EMAIL,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600
+  }));
+  const unsigned = `${header}.${claims}`;
+  const signer = createSign('RSA-SHA256');
+  signer.update(unsigned);
+  signer.end();
+  const privateKey = FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n');
+  const signature = base64Url(signer.sign(privateKey));
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` }).toString(),
+    signal: AbortSignal.timeout(10000)
+  });
+  const data = await response.json();
+  if (!response.ok || !data.access_token) throw new Error(`Google token failed: ${response.status}`);
+  cachedGoogleToken = { token: data.access_token, expiresAt: Date.now() + Math.max(60, (data.expires_in || 3600) - 60) * 1000 };
+  return cachedGoogleToken.token;
+}
+async function sendFcmMessage(accessToken, deviceToken, event) {
+  const payload = {
+    message: {
+      token: deviceToken,
+      notification: { title: event.title, body: event.body },
+      data: {
+        kind: String(event.kind || ''),
+        event_id: String(event.id),
+        order_id: String(event.data?.order_id || ''),
+        status: String(event.data?.status || '')
+      },
+      android: { priority: event.priority === 'high' ? 'high' : 'normal', notification: { tag: `shahin_${event.kind}_${event.data?.order_id || event.id}` } }
+    }
+  };
+  const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000)
+  });
+  const text = await response.text();
+  if (response.ok) return { ok: true, unregistered: false };
+  let unregistered = response.status === 404;
+  try {
+    const data = JSON.parse(text);
+    if (data?.error?.details?.some(d => d.errorCode === 'UNREGISTERED')) unregistered = true;
+  } catch {}
+  return { ok: false, unregistered, error: `${response.status} ${text.slice(0, 200)}` };
+}
+function notificationCategory(kind) {
+  if (kind === 'payment_review' || kind.startsWith('payment')) return 'payment_updates';
+  if (kind === 'support') return 'support_updates';
+  return 'order_updates';
+}
+async function processNotificationQueue() {
+  if (!FIREBASE_PROJECT_ID || !FIREBASE_CLIENT_EMAIL || !FIREBASE_PRIVATE_KEY) return { skipped: 'firebase-not-configured' };
+  const eventsRes = await pool.query(
+    `SELECT * FROM notification_events
+     WHERE processed_at IS NULL AND expires_at > now()
+     ORDER BY created_at ASC LIMIT 50`
+  );
+  let sent = 0, failed = 0, processed = 0;
+  for (const event of eventsRes.rows) {
+    try {
+      const prefsRes = await pool.query('SELECT * FROM notification_preferences WHERE user_id=$1', [event.user_id]);
+      const prefs = prefsRes.rows[0];
+      let disabled = false;
+      if (prefs) {
+        const category = notificationCategory(event.kind);
+        if (prefs.enabled === false || prefs[category] === false) disabled = true;
+        if (prefs.quiet_hours_enabled) {
+          const localHour = new Date(Date.now() + Number(prefs.timezone_offset_minutes || 0) * 60000).getUTCHours();
+          const start = Number(prefs.quiet_start ?? 22), end = Number(prefs.quiet_end ?? 8);
+          if (start < end ? localHour >= start && localHour < end : localHour >= start || localHour < end) disabled = true;
+        }
+      }
+      if (disabled) {
+        await pool.query('UPDATE notification_events SET processed_at=now() WHERE id=$1', [event.id]);
+        processed++;
+        continue;
+      }
+      const tokensRes = await pool.query('SELECT token FROM device_tokens WHERE user_id=$1', [event.user_id]);
+      if (!tokensRes.rows.length) {
+        await pool.query('UPDATE notification_events SET processed_at=now() WHERE id=$1', [event.id]);
+        processed++;
+        continue;
+      }
+      const accessToken = await getGoogleAccessToken();
+      let anyOk = false;
+      let lastError = null;
+      for (const row of tokensRes.rows) {
+        const result = await sendFcmMessage(accessToken, row.token, event);
+        if (result.ok) { anyOk = true; sent++; }
+        else {
+          failed++;
+          lastError = result.error || 'FCM error';
+          if (result.unregistered) await pool.query('DELETE FROM device_tokens WHERE token=$1', [row.token]);
+        }
+      }
+      if (anyOk) {
+        await pool.query('UPDATE notification_events SET processed_at=now(), attempts=attempts+1 WHERE id=$1', [event.id]);
+      } else {
+        const attempts = Number(event.attempts || 0) + 1;
+        await pool.query(
+          `UPDATE notification_events SET attempts=$1, last_error=$2,
+             processed_at=CASE WHEN $1 >= 5 THEN now() ELSE processed_at END WHERE id=$3`,
+          [attempts, lastError, event.id]
+        );
+      }
+      processed++;
+    } catch (error) {
+      failed++;
+      const attempts = Number(event.attempts || 0) + 1;
+      await pool.query(
+        `UPDATE notification_events SET attempts=$1, last_error=$2,
+           processed_at=CASE WHEN $1 >= 5 THEN now() ELSE processed_at END WHERE id=$3`,
+        [attempts, String(error.message || error).slice(0, 500), event.id]
+      ).catch(() => {});
+    }
+  }
+  return { processed, sent, failed };
+}
+
 async function notifyShop(orderId) {
   try {
-    const order = await pool.query(`SELECT o.*, u.chat_id as owner_chat_id FROM orders o JOIN shops s ON o.shop_id=s.id JOIN users u ON s.owner_id=u.id WHERE o.id=$1`,[orderId]);
-    if (order.rows[0]?.owner_chat_id) await bot.api.sendMessage(order.rows[0].owner_chat_id, `🛎 *طلب جديد!*\n\nرقم الطلب: #${orderId}\nالمبلغ: ${escapeMarkdown(order.rows[0].total_price)} ل.س\nالعنوان: ${escapeMarkdown(order.rows[0].address)}\n\n_يرجى الدخول للوحة التحكم لبدء التحضير._`,{parse_mode:'Markdown'});
+    const order = await pool.query(`SELECT o.*, u.id as owner_id, u.chat_id as owner_chat_id FROM orders o JOIN shops s ON o.shop_id=s.id JOIN users u ON s.owner_id=u.id WHERE o.id=$1`,[orderId]);
+    const row = order.rows[0];
+    if (!row) return;
+    await createNotification(row.owner_id, 'new_order', 'طلب جديد', `وصلك طلب جديد #${orderId} بقيمة ${row.total_price} ل.س. يرجى بدء التحضير.`, { order_id: orderId, status: 'paid' }, 'high');
+    if (row.owner_chat_id) await bot.api.sendMessage(row.owner_chat_id, `🛎 *طلب جديد!*\n\nرقم الطلب: #${orderId}\nالمبلغ: ${escapeMarkdown(row.total_price)} ل.س\nالعنوان: ${escapeMarkdown(row.address)}\n\n_يرجى الدخول للوحة التحكم لبدء التحضير._`,{parse_mode:'Markdown'});
   } catch(e){ console.error('Notify shop error:',e); }
 }
 async function notifyCustomer(orderId, status) {
   try {
     const order = await pool.query(`SELECT o.*, u.chat_id as customer_chat_id FROM orders o JOIN users u ON o.customer_id=u.id WHERE o.id=$1`,[orderId]);
-    if (order.rows[0]?.customer_chat_id) {
-      const messages = { paid:'💰 تم تأكيد الدفع! جاري تجهيز طلبك.', preparing:'👨‍🍳 المطعم بدأ بتحضير طلبك!', ready_for_pickup:'📦 طلبك جاهز! جاري البحث عن سائق...', delivering:'🛵 السائق في الطريق إليك!', completed:'✅ تم توصيل طلبك. شكراً لثقتك!', rejected:'❌ تم رفض طلبك. يرجى التواصل مع الدعم.', refunded:'↩️ تم إلغاء الطلب وسيتم استرداد المبلغ. يرجى التواصل مع الدعم عند الحاجة.' };
-      await bot.api.sendMessage(order.rows[0].customer_chat_id, `📢 *تحديث الطلب #${orderId}*\n\n${messages[status]||status}`,{parse_mode:'Markdown'});
+    const row = order.rows[0];
+    if (!row) return;
+    const messages = { paid:'💰 تم تأكيد الدفع! جاري تجهيز طلبك.', preparing:'👨‍🍳 المطعم بدأ بتحضير طلبك!', ready_for_pickup:'📦 طلبك جاهز! جاري البحث عن سائق...', delivering:'🛵 السائق في الطريق إليك!', completed:'✅ تم توصيل طلبك. شكراً لثقتك!', rejected:'❌ تم رفض طلبك. يرجى التواصل مع الدعم.', refunded:'↩️ تم إلغاء الطلب وسيتم استرداد المبلغ. يرجى التواصل مع الدعم عند الحاجة.' };
+    const body = messages[status] || status;
+    const priority = ['completed', 'rejected', 'refunded', 'delivering'].includes(status) ? 'high' : 'normal';
+    const kind = ['paid', 'rejected', 'refunded'].includes(status) ? 'payment' : 'order';
+    await createNotification(row.customer_id, kind, `تحديث الطلب #${orderId}`, body, { order_id: orderId, status }, priority);
+    if (row.customer_chat_id) {
+      await bot.api.sendMessage(row.customer_chat_id, `📢 *تحديث الطلب #${orderId}*\n\n${body}`,{parse_mode:'Markdown'});
     }
   } catch(e){ console.error('Notify customer error:',e); }
 }
@@ -263,16 +430,18 @@ async function notifyRiders(orderId) {
   try {
     const order = await pool.query(`SELECT o.*, s.shop_name, s.address as shop_address, s.latitude as shop_lat, s.longitude as shop_lng FROM orders o JOIN shops s ON o.shop_id=s.id WHERE o.id=$1`,[orderId]);
     const o = order.rows[0]; if (!o) return;
-    const riders = await pool.query(`SELECT u.chat_id, u.name FROM users u WHERE u.role='rider' AND u.is_approved=true AND u.chat_id IS NOT NULL`);
+    const riders = await pool.query(`SELECT u.id, u.chat_id, u.name FROM users u WHERE u.role='rider' AND u.is_approved=true AND u.chat_id IS NOT NULL`);
     const msg = `🚨 *طلب توصيل جديد!*\n\n🆔 #${orderId}\n🏪 ${escapeMarkdown(o.shop_name)} - ${escapeMarkdown(o.shop_address)}\n📍 إلى: ${escapeMarkdown(o.address)}\n💵 الأجرة: ${escapeMarkdown(o.delivery_fee)} ل.س\n\n_اضغط لفتح لوحة السائق لقبول الطلب._`;
-    for (const r of riders.rows) { try { await bot.api.sendMessage(r.chat_id, msg, {parse_mode:'Markdown'}); } catch(e){} }
+    for (const r of riders.rows) {
+      await createNotification(r.id, 'new_order', 'طلب توصيل جديد', `طلب #${orderId} من ${o.shop_name} — الأجرة ${o.delivery_fee} ل.س`, { order_id: orderId, status: 'ready_for_pickup' }, 'high');
+      try { await bot.api.sendMessage(r.chat_id, msg, {parse_mode:'Markdown'}); } catch(e){}
+    }
   } catch(e){ console.error('Notify riders error:',e); }
 }
 
 // إشعار الأدمن عند اكتمال الطلب
 async function notifyAdmin(orderId, status) {
   try {
-    if (!ADMIN_ID) return;
     const order = await pool.query(
       `SELECT o.*, u_customer.name as customer_name, s.shop_name, u_rider.name as rider_name
        FROM orders o
@@ -289,7 +458,8 @@ async function notifyAdmin(orderId, status) {
       completed: `✅ *طلب مكتمل #${orderId}*\n\n👤 العميل: ${escapeMarkdown(o.customer_name)}\n🏪 المتجر: ${escapeMarkdown(o.shop_name)}\n🛵 السائق: ${escapeMarkdown(o.rider_name || 'غير محدد')}\n💰 الإجمالي: ${escapeMarkdown(o.total_price)} ل.س\n📅 التاريخ: ${new Date(o.created_at).toLocaleString('ar-SY')}`
     };
     if (messages[status]) {
-      await bot.api.sendMessage(ADMIN_ID, messages[status], { parse_mode: 'Markdown' });
+      await createAdminNotifications('admin_order', `طلب مكتمل #${orderId}`, `العميل ${o.customer_name} — المتجر ${o.shop_name} — الإجمالي ${o.total_price} ل.س`, { order_id: orderId, status }, 'normal');
+      if (ADMIN_ID) await bot.api.sendMessage(ADMIN_ID, messages[status], { parse_mode: 'Markdown' });
     }
   } catch (e) {
     console.error('Notify admin error:', e);
@@ -299,9 +469,12 @@ async function notifyAdmin(orderId, status) {
 async function notifyShopCancelled(orderId, reason = '') {
   try {
     const order = await pool.query(
-      `SELECT u.chat_id FROM orders o JOIN shops s ON s.id=o.shop_id JOIN users u ON u.id=s.owner_id WHERE o.id=$1`,
+      `SELECT u.id as owner_id, u.chat_id FROM orders o JOIN shops s ON s.id=o.shop_id JOIN users u ON u.id=s.owner_id WHERE o.id=$1`,
       [orderId]
     );
+    if (order.rows[0]?.owner_id) {
+      await createNotification(order.rows[0].owner_id, 'order_cancelled', `تم إلغاء الطلب #${orderId}`, reason ? `تم إلغاء الطلب واسترداد المبلغ. السبب: ${reason}` : 'تم إلغاء الطلب واسترداد المبلغ للعميل.', { order_id: orderId, status: 'refunded' }, 'high');
+    }
     if (order.rows[0]?.chat_id) {
       await bot.api.sendMessage(
         order.rows[0].chat_id,
@@ -324,7 +497,7 @@ async function notifyRiderIfCancelled(orderId, reason = '') {
       [orderId]
     );
     const o = order.rows[0];
-    if (!o || !o.chat_id) return;
+    if (!o) return;
 
     let message = '';
     if (o.status === 'rejected' || o.status === 'refunded') {
@@ -334,7 +507,8 @@ async function notifyRiderIfCancelled(orderId, reason = '') {
     }
 
     if (message) {
-      await bot.api.sendMessage(o.chat_id, message, { parse_mode: 'Markdown' });
+      await createNotification(o.rider_id, 'order_cancelled', `تحديث الطلب #${orderId}`, message.replace(/[*_`]/g, ''), { order_id: orderId, status: o.status }, 'high');
+      if (o.chat_id) await bot.api.sendMessage(o.chat_id, message, { parse_mode: 'Markdown' });
     }
   } catch (e) {
     console.error('Notify rider cancellation error:', e);
@@ -411,6 +585,7 @@ bot.on(':photo', async (ctx) => {
     await pool.query(`UPDATE orders SET screenshot_file_id=$1, status=$2 WHERE id=$3 AND status='verifying'`, [fileId, 'pending', orderId]);
     await pool.query(`UPDATE users SET pending_payment_order_id=NULL WHERE id=$1 AND pending_payment_order_id=$2`, [dbUser.id, orderId]);
     await logOrderEvent(orderId, 'payment_submitted', dbUser.id);
+    await createAdminNotifications('payment_review', 'طلب جديد للمراجعة', `طلب #${orderId} من ${dbUser.name || ctx.from.first_name} بمبلغ ${order.rows[0].total_price} ل.س`, { order_id: orderId, status: 'pending' }, 'high');
     if (ADMIN_ID) {
       await bot.api.sendMessage(ADMIN_ID, `🛡 *طلب جديد للمراجعة*\n\nرقم الطلب: #${orderId}\nالزبون: ${dbUser.name || ctx.from.first_name}\nالمبلغ: ${order.rows[0].total_price} ل.س\n\n[اضغط لمراجعة الطلب](${MINI_APP_URL}/admin-dashboard.html)`, { parse_mode: 'Markdown' });
     }
@@ -615,10 +790,21 @@ app.get('/api/cron/cleanup-stuck-orders', async (req, res) => {
     await pool.query(`DELETE FROM telegram_updates WHERE received_at < NOW() - INTERVAL '7 days'`);
     await pool.query(`DELETE FROM otp_attempts WHERE window_start < NOW() - INTERVAL '1 day'`);
     await pool.query(`DELETE FROM order_requests WHERE created_at < NOW() - INTERVAL '7 days'`).catch(() => {});
-    res.json({ success: true, updated: 0, awaiting_rider: Number(result.rows[0].count) });
+    await pool.query(`DELETE FROM notification_events WHERE expires_at < NOW()`).catch(() => {});
+    await pool.query(`DELETE FROM device_tokens WHERE last_seen_at < NOW() - INTERVAL '180 days'`).catch(() => {});
+    const pushResult = await processNotificationQueue().catch(error => ({ error: error.message }));
+    res.json({ success: true, updated: 0, awaiting_rider: Number(result.rows[0].count), push: pushResult });
   } catch (error) { serverError(res, error); }
 });
 
+app.get('/api/cron/process-notifications', async (req, res) => {
+  try {
+    const auth = req.headers['authorization'];
+    if (!CRON_SECRET || !safeEqual(auth, `Bearer ${CRON_SECRET}`)) return res.status(401).json({ error: 'Unauthorized' });
+    const result = await processNotificationQueue();
+    res.json({ success: true, ...result });
+  } catch (error) { serverError(res, error); }
+});
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -825,6 +1011,105 @@ app.put('/api/me/update', async (req, res) => {
     await pool.query(`UPDATE users SET name=$1, phone=$2 WHERE telegram_id=$3`, [name, phone, tgUser.id.toString()]);
     res.json({ success: true });
   } catch(error) { serverError(res, error); }
+});
+app.get('/api/notifications', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+    const items = await pool.query(
+      `SELECT id, kind, title, body, data, priority, created_at, read_at
+       FROM notification_events
+       WHERE user_id=$1 AND expires_at > now()
+       ORDER BY created_at DESC, id DESC LIMIT $2`,
+      [dbUser.id, limit]
+    );
+    const unread = await pool.query(
+      `SELECT count(*)::int AS count FROM notification_events WHERE user_id=$1 AND read_at IS NULL AND expires_at > now()`,
+      [dbUser.id]
+    );
+    res.json({ items: items.rows, unread: unread.rows[0].count });
+  } catch (error) { serverError(res, error); }
+});
+app.post('/api/notifications/mark-read', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const id = req.body?.id ? parseInt(req.body.id, 10) : null;
+    if (id) await pool.query('UPDATE notification_events SET read_at=now() WHERE id=$1 AND user_id=$2 AND read_at IS NULL', [id, dbUser.id]);
+    else await pool.query('UPDATE notification_events SET read_at=now() WHERE user_id=$1 AND read_at IS NULL', [dbUser.id]);
+    const unread = await pool.query(`SELECT count(*)::int AS count FROM notification_events WHERE user_id=$1 AND read_at IS NULL AND expires_at > now()`, [dbUser.id]);
+    res.json({ success: true, unread: unread.rows[0].count });
+  } catch (error) { serverError(res, error); }
+});
+app.post('/api/notifications/clear', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    await pool.query('DELETE FROM notification_events WHERE user_id=$1 AND read_at IS NOT NULL', [dbUser.id]);
+    res.json({ success: true });
+  } catch (error) { serverError(res, error); }
+});
+app.get('/api/notifications/preferences', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const result = await pool.query(
+      `INSERT INTO notification_preferences (user_id) VALUES ($1)
+       ON CONFLICT (user_id) DO UPDATE SET updated_at=notification_preferences.updated_at
+       RETURNING enabled, order_updates, payment_updates, support_updates,
+                 quiet_hours_enabled, quiet_start, quiet_end, timezone_offset_minutes`,
+      [dbUser.id]
+    );
+    res.json(result.rows[0]);
+  } catch (error) { serverError(res, error); }
+});
+app.put('/api/notifications/preferences', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const b = req.body || {};
+    const bool = value => value === true;
+    const quietStart = Number.isInteger(Number(b.quiet_start)) ? Math.min(23, Math.max(0, Number(b.quiet_start))) : 22;
+    const quietEnd = Number.isInteger(Number(b.quiet_end)) ? Math.min(23, Math.max(0, Number(b.quiet_end))) : 8;
+    const tz = Number.isInteger(Number(b.timezone_offset_minutes)) ? Math.min(840, Math.max(-840, Number(b.timezone_offset_minutes))) : 0;
+    const result = await pool.query(
+      `INSERT INTO notification_preferences
+        (user_id, enabled, order_updates, payment_updates, support_updates, quiet_hours_enabled, quiet_start, quiet_end, timezone_offset_minutes, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         enabled=$2, order_updates=$3, payment_updates=$4, support_updates=$5,
+         quiet_hours_enabled=$6, quiet_start=$7, quiet_end=$8, timezone_offset_minutes=$9, updated_at=now()
+       RETURNING enabled, order_updates, payment_updates, support_updates,
+                 quiet_hours_enabled, quiet_start, quiet_end, timezone_offset_minutes`,
+      [dbUser.id, bool(b.enabled), bool(b.order_updates), bool(b.payment_updates), bool(b.support_updates), bool(b.quiet_hours_enabled), quietStart, quietEnd, tz]
+    );
+    res.json(result.rows[0]);
+  } catch (error) { serverError(res, error); }
+});
+app.post('/api/notifications/device-token', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const platform = ['android', 'ios', 'web'].includes(req.body?.platform) ? req.body.platform : 'android';
+    if (token.length < 20 || token.length > 4096) return res.status(400).json({ error: 'رمز الجهاز غير صالح' });
+    await pool.query(
+      `INSERT INTO device_tokens (user_id, token, platform) VALUES ($1,$2,$3)
+       ON CONFLICT (token) DO UPDATE SET user_id=$1, platform=$3, updated_at=now(), last_seen_at=now()`,
+      [dbUser.id, token, platform]
+    );
+    res.json({ success: true });
+  } catch (error) { serverError(res, error); }
+});
+app.delete('/api/notifications/device-token', async (req, res) => {
+  try {
+    const dbUser = await getDbUser(req.tgUser.id);
+    if (!dbUser) return res.status(401).json({ error: 'User not found' });
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : (typeof req.query.token === 'string' ? req.query.token.trim() : '');
+    if (token) await pool.query('DELETE FROM device_tokens WHERE user_id=$1 AND token=$2', [dbUser.id, token]);
+    res.json({ success: true });
+  } catch (error) { serverError(res, error); }
 });
 app.post('/api/register/shop', async (req, res) => {
   const client = await pool.connect();
@@ -1129,6 +1414,7 @@ app.post('/api/orders/:orderId/receipt', async (req, res) => {
     if (!updated.rowCount) return res.status(409).json({ error: 'الطلب ليس بانتظار الدفع أو تمت معالجته' });
     await pool.query('UPDATE users SET pending_payment_order_id=NULL WHERE id=$1 AND pending_payment_order_id=$2', [dbUser.id, orderId]);
     await logOrderEvent(orderId, 'payment_submitted', dbUser.id, { source: 'android' });
+    await createAdminNotifications('payment_review', 'طلب جديد للمراجعة', `طلب #${orderId} من ${dbUser.name || 'عميل'} بمبلغ ${updated.rows[0].total_price} ل.س`, { order_id: orderId, status: 'pending' }, 'high');
     if (ADMIN_ID) {
       await bot.api.sendMessage(ADMIN_ID, `🛡 *طلب جديد للمراجعة*\n\nرقم الطلب: #${orderId}\nالزبون: ${escapeMarkdown(dbUser.name || 'عميل')}\nالمبلغ: ${escapeMarkdown(updated.rows[0].total_price)} ل.س\n\nتم إرسال الإيصال من تطبيق Android.`, { parse_mode: 'Markdown' }).catch(() => {});
     }
@@ -1453,11 +1739,14 @@ app.post('/api/rider/accept-order', async (req, res) => {
     await notifyCustomer(order_id, 'delivering');
 
     const shopOwner = await pool.query(
-      `SELECT u.chat_id, u.name FROM users u
+      `SELECT u.id as owner_id, u.chat_id, u.name FROM users u
        JOIN shops s ON u.id = s.owner_id
        WHERE s.id = (SELECT shop_id FROM orders WHERE id = $1)`,
       [order_id]
     );
+    if (shopOwner.rows[0]?.owner_id) {
+      await createNotification(shopOwner.rows[0].owner_id, 'rider_assigned', `السائق قبل الطلب #${order_id}`, `السائق ${dbUser.name || ''} في طريقه إلى متجرك لاستلام الطلب.`, { order_id, status: 'delivering' }, 'high');
+    }
     if (shopOwner.rows[0]?.chat_id) {
       await bot.api.sendMessage(
         shopOwner.rows[0].chat_id,
@@ -1539,7 +1828,10 @@ app.post('/api/rider/complete-order', async (req, res) => {
     await logOrderEvent(order_id, 'completed', dbUser.id, { platformCommission, shopNet, riderFee });
     await notifyCustomer(order_id, 'completed');
     await notifyAdmin(order_id, 'completed');
-    const shopOwner = await pool.query(`SELECT u.chat_id FROM users u JOIN shops s ON u.id = s.owner_id WHERE s.id = (SELECT shop_id FROM orders WHERE id = $1)`, [order_id]);
+    const shopOwner = await pool.query(`SELECT u.id as owner_id, u.chat_id FROM users u JOIN shops s ON u.id = s.owner_id WHERE s.id = (SELECT shop_id FROM orders WHERE id = $1)`, [order_id]);
+    if (shopOwner.rows[0]?.owner_id) {
+      await createNotification(shopOwner.rows[0].owner_id, 'order_completed', `تم توصيل الطلب #${order_id}`, `صافي المبلغ المستحق لك: ${shopNet} ل.س`, { order_id, status: 'completed' }, 'normal');
+    }
     if (shopOwner.rows[0]?.chat_id) { await bot.api.sendMessage(shopOwner.rows[0].chat_id, `✅ *تم توصيل الطلب #${order_id} بنجاح*\nصافي المبلغ المستحق لك: ${shopNet} ل.س`, { parse_mode: 'Markdown' }).catch(e => console.error('Shop complete notify error:', e)); }
     res.json({ success: true });
   } catch (error) { serverError(res, error); }
@@ -1992,11 +2284,11 @@ app.get('/api/admin/ratings', async (req, res) => { try { const tgUser = req.tgU
 app.delete('/api/admin/ratings/:ratingId', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { ratingId } = req.params; await pool.query('DELETE FROM ratings WHERE id = $1', [ratingId]); res.json({ success: true }); } catch (error) { serverError(res, error); } });
 app.post('/api/orders/:orderId/cancel', async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const { orderId } = req.params; const order = await pool.query('SELECT status FROM orders WHERE id=$1 AND customer_id=$2', [orderId, dbUser.id]); if (!order.rows[0]) return res.status(404).json({ error: 'Order not found' }); if (!['verifying', 'pending'].includes(order.rows[0].status)) { return res.status(400).json({ error: 'لا يمكن إلغاء الطلب في هذه المرحلة' }); } const updated = await pool.query("UPDATE orders SET status='rejected' WHERE id=$1 AND customer_id=$2 AND status IN ('verifying','pending')", [orderId, dbUser.id]); if (!updated.rowCount) return res.status(409).json({ error: 'تغيرت حالة الطلب؛ لا يمكن إلغاؤه' }); await pool.query(`UPDATE users SET pending_payment_order_id=NULL WHERE pending_payment_order_id=$1`, [orderId]); await logOrderEvent(orderId, 'cancelled_by_customer', dbUser.id); res.json({ success: true }); } catch(error) { serverError(res, error); } });
 // ========== SUPPORT CHAT ==========
-app.post('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const { message } = req.body; if (!message || !String(message).trim()) return res.status(400).json({ error: 'Message required' }); const text = String(message).trim(); if (text.length > 4000) return res.status(400).json({ error: 'الرسالة طويلة جداً' }); await pool.query(`INSERT INTO support_messages (user_id, message, is_from_admin) VALUES ($1, $2, false)`, [dbUser.id, text]); res.status(201).json({ success: true }); } catch (error) { serverError(res, error); } });
+app.post('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const { message } = req.body; if (!message || !String(message).trim()) return res.status(400).json({ error: 'Message required' }); const text = String(message).trim(); if (text.length > 4000) return res.status(400).json({ error: 'الرسالة طويلة جداً' }); await pool.query(`INSERT INTO support_messages (user_id, message, is_from_admin) VALUES ($1, $2, false)`, [dbUser.id, text]); await createAdminNotifications('support', 'رسالة دعم جديدة', `${dbUser.name || 'مستخدم'}: ${text.slice(0, 120)}`, { user_id: dbUser.id }); res.status(201).json({ success: true }); } catch (error) { serverError(res, error); } });
 app.get('/api/support/messages', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (!dbUser) return res.status(401).json({ error: 'User not found' }); const messages = await pool.query(`SELECT m.*, u.name as user_name, u.role as user_role, a.name as admin_name FROM support_messages m JOIN users u ON m.user_id = u.id LEFT JOIN users a ON m.admin_id = a.id WHERE m.user_id = $1 ORDER BY m.created_at ASC`, [dbUser.id]); res.json(messages.rows); } catch (error) { serverError(res, error); } });
 app.get('/api/admin/support/users', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const users = await pool.query(`SELECT DISTINCT u.id, u.name, u.role, u.phone, (SELECT COUNT(*) FROM support_messages WHERE user_id = u.id AND is_from_admin = false AND is_read = false) as unread_count, (SELECT created_at FROM support_messages WHERE user_id = u.id ORDER BY created_at DESC LIMIT 1) as last_message_time FROM support_messages m JOIN users u ON m.user_id = u.id ORDER BY last_message_time DESC`); res.json(users.rows); } catch (error) { serverError(res, error); } });
 app.get('/api/admin/support/messages/:userId', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { userId } = req.params; const messages = await pool.query(`SELECT m.*, u.name as user_name, u.role as user_role, a.name as admin_name FROM support_messages m JOIN users u ON m.user_id = u.id LEFT JOIN users a ON m.admin_id = a.id WHERE m.user_id = $1 ORDER BY m.created_at ASC`, [userId]); await pool.query(`UPDATE support_messages SET is_read = true WHERE user_id = $1 AND is_from_admin = false`, [userId]); res.json(messages.rows); } catch (error) { serverError(res, error); } });
-app.post('/api/admin/support/messages/:userId', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { userId } = req.params; const { message } = req.body; if (!message || !String(message).trim()) return res.status(400).json({ error: 'Message required' }); const text = String(message).trim(); if (text.length > 4000) return res.status(400).json({ error: 'الرسالة طويلة جداً' }); await pool.query(`INSERT INTO support_messages (user_id, admin_id, message, is_from_admin) VALUES ($1, $2, $3, true)`, [userId, dbUser.id, text]); res.status(201).json({ success: true }); } catch (error) { serverError(res, error); } });
+app.post('/api/admin/support/messages/:userId', requireAuth, async (req, res) => { try { const tgUser = req.tgUser; const dbUser = await getDbUser(tgUser.id); if (dbUser?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' }); const { userId } = req.params; const { message } = req.body; if (!message || !String(message).trim()) return res.status(400).json({ error: 'Message required' }); const text = String(message).trim(); if (text.length > 4000) return res.status(400).json({ error: 'الرسالة طويلة جداً' }); await pool.query(`INSERT INTO support_messages (user_id, admin_id, message, is_from_admin) VALUES ($1, $2, $3, true)`, [userId, dbUser.id, text]); await createNotification(Number(userId), 'support', 'رد من الدعم الفني', text, { type: 'support' }, 'high'); res.status(201).json({ success: true }); } catch (error) { serverError(res, error); } });
 
 app.get('/', (req, res) => res.send('🦅 شاهين API is running.'));
 export default app;
