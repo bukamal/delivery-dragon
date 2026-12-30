@@ -633,10 +633,11 @@ app.get('/api/health', async (req, res) => {
 app.post('/api/mobile/auth/start', async (req, res) => {
   try {
     await ensureBotInitialized();
-    const rawToken = randomBytes(32).toString('hex');
+    const rawToken = randomBytes(24).toString('hex');
     const tokenHash = hashSessionToken(rawToken);
     const expiresIn = 600;
     const deviceName = typeof req.body?.device_name === 'string' ? req.body.device_name.trim().slice(0, 100) : null;
+    await pool.query(`DELETE FROM mobile_login_requests WHERE expires_at < now() - interval '1 day'`).catch(() => {});
     await pool.query(
       `INSERT INTO mobile_login_requests (token_hash, status, device_name, expires_at) VALUES ($1,'pending',$2, now() + interval '10 minutes')`,
       [tokenHash, deviceName]
